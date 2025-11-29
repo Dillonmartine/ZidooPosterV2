@@ -9,14 +9,13 @@ import asyncio
 import uvicorn
 
 # --- Configuration ---
-#CINEMA_TITLE = "Martine Cinemas"
+
 CINEMA_TITLE=os.environ["THEATER_NAME"].strip('\'').strip('"')
 zidoohost = os.environ["ZIDOO_HOST"].strip('\'').strip('"')
 if os.getenv("REFRESH_TIME") is None or int(os.environ["REFRESH_TIME"]) <=0:
     REFRESH_INTERVAL = 10
 else:
     REFRESH_INTERVAL= int(os.environ["REFRESH_TIME"])
-#zidoohost = "192.168.1.24:9529"  # replace with your host
 
 currentposterid = None
 currentposterfile = None
@@ -71,7 +70,7 @@ html_page_template = """
 
    
        #status-text {{
-            font-size: clamp(1.2rem, 2vw, 2rem);
+            font-size: clamp(2rem, 3vw, 3.2rem);
             color: #ffc107;
             margin-top: 15px;
             margin-bottom: 15px;
@@ -129,7 +128,7 @@ html_page_template = """
            position: absolute;
            top: 0; left: 50%;
            transform: translateX(-50%);
-           font-size: clamp(1.2rem, 2vw, 1.8rem);
+           font-size: clamp(2rem, 2.4vw, 2.4rem);
            color:#f5f5f5;
            text-shadow:1px 1px 5px rgba(0,0,0,0.5);
            opacity: 0;

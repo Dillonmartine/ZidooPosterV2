@@ -1,0 +1,14 @@
+version: "2.3"
+services:
+  zidooposter:
+    #OLD = 1.2.2
+    image: zidooposterv2:latest
+    container_name: zidooposter
+    environment:
+      - ZIDOO_HOST="host:9529"
+      - THEATER_NAME="Cinema"
+      - REFRESH_TIME=20
+    ports:
+      - 8080:8080
+    restart: always
+

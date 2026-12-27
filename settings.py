@@ -29,6 +29,17 @@ def host(value):
     return value if match[3] else f"{value}:9529"
 
 
+def web_address(value):
+    """Blank, or where phones reach this service, used just as given: movies.home:8080."""
+    value = str(value).strip().rstrip("/")
+    if not value:
+        return ""
+    match = re.fullmatch(r"(?:(https?)://)?([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::(\d{1,5}))?", value, re.I)
+    if not match or (match[3] and not 0 < int(match[3]) < 65536):
+        raise ValueError("Enter only a name and, if needed, a port, such as movies.home:8080.")
+    return f"{(match[1] or 'http').lower()}://{match[2].lower()}" + (f":{int(match[3])}" if match[3] else "")
+
+
 def control4_host(value):
     value = str(value).strip()
     if not value:
@@ -101,6 +112,7 @@ FIELDS = {  # name: (environment variable, default, check)
     "trailer_size": ("TRAILER_SIZE", "large", choice("whole", "large", "larger", "fill")),
     "trailer_sound": ("TRAILER_SOUND", False, on_off),
     "show_qr": ("SHOW_QR", True, on_off),
+    "qr_address": ("QR_ADDRESS", "", web_address),  # blank = the address the poster screen uses
     "play_pin": ("PLAY_PIN", "", pin),                            # empty = no PIN
     "control4_on": ("CONTROL4", False, on_off),
     "control4_host": ("CONTROL4_HOST", "", control4_host),

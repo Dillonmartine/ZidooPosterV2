@@ -125,6 +125,9 @@ a { color: #ffe2a6; }
     <div class="row"><label for="show_qr">Show a QR code</label>
       <p class="help">It appears on the poster screen between movies and opens the <a href="/movies">movie page</a> on a phone.</p>
       <div class="control"><input id="show_qr" type="checkbox"></div></div>
+    <div class="row"><label for="qr_address">Address in the QR code</label>
+      <p class="help">A DNS name for this server, if you have one. Add the port unless a proxy handles it. Blank uses the address of the poster screen.<br><span id="qrHelp"></span></p>
+      <div class="control"><input id="qr_address" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="movies.home:8080"></div></div>
     <div class="row"><label for="play_pin">PIN for playing</label>
       <p class="help">Phones must enter it to start a movie, change the schedule or clear votes. Without one, anyone on your network can. <span id="pinState"></span></p>
       <div class="control"><input id="play_pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></div></div>
@@ -159,7 +162,7 @@ a { color: #ffe2a6; }
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var names = ["theater_name", "zidoo_host", "display_style", "display_rotate", "refresh_time", "recent_count",
-    "poster_history", "poster_rating", "collections", "takeover", "coming_every", "trailer_every", "trailer_rating", "trailer_limit", "trailer_size", "trailer_sound", "show_qr", "control4_on", "control4_host"];
+    "poster_history", "poster_rating", "collections", "takeover", "coming_every", "trailer_every", "trailer_rating", "trailer_limit", "trailer_size", "trailer_sound", "show_qr", "qr_address", "control4_on", "control4_host"];
   var secrets = ["omdb_api_key", "play_pin", "control4_key"], checks = ["trailer_sound", "show_qr", "control4_on"];
   names.concat(secrets).forEach(function (n) {
     var p = document.createElement("p");
@@ -178,6 +181,10 @@ a { color: #ffe2a6; }
     var movies = +$("recent_count").value, history = +$("poster_history").value * 60;
     $("trailerHelp").textContent = !every ? "0 turns trailers off." :
       each ? "That is " + time(each * every) + " of posters between trailers. 0 turns them off." : "";
+    var at = $("qr_address").value.trim().replace(/\/+$/, ""), link = document.createElement("a");
+    link.href = (at ? (/^https?:\/\//i.test(at) ? at : "http://" + at) : location.origin) + "/m";
+    link.textContent = link.href; link.target = "_blank"; link.rel = "noopener";
+    $("qrHelp").textContent = at ? "Try it: " : "From here that would be: "; $("qrHelp").append(link);
     var coming = +$("coming_every").value;
     $("comingHelp").innerHTML = "For movies on the <a href=\"/movies#upcoming\">schedule</a> in the next 14 days. " + (!coming ? "0 turns them off." :
       each ? "That is one every " + time(each * (coming + 1)) + ". 0 turns them off." : "");

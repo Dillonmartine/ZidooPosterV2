@@ -36,7 +36,7 @@ docker build -t zidooposterv2:latest .
 docker compose -f compose/zidooposterv2.yml up -d
 ```
 
-Open `http://<server>:8080` on the poster screen. Use the server's address and not `localhost`, because the QR code points phones to the address the screen uses.
+Open `http://<server>:8080` on the poster screen. Use the server's address and not `localhost`, because the QR code points phones to the address the screen uses. To have it use a DNS name instead, set **Address in the QR code** at `/config`.
 
 To update:
 

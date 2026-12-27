@@ -69,7 +69,7 @@ CONFIG_PAGE = (BASE / "templates" / "config.html").read_text(encoding="utf-8")
 def build():
     """Changes with the page or its settings; open displays then reload themselves."""
     parts = (PAGE, cfg.theater_name, cfg.display_style, cfg.display_rotate, cfg.trailer_size,
-             cfg.trailer_sound, cfg.show_qr, SCORE_LOGO)
+             cfg.trailer_sound, cfg.show_qr, cfg.qr_address, SCORE_LOGO)
     return hashlib.sha1("\0".join(map(str, parts)).encode()).hexdigest()[:10]
 
 
@@ -1116,12 +1116,12 @@ async def short_link():
 
 @app.get("/qr.svg")
 async def qr_code(request: Request):
-    """Leads to the movie page, at the address this screen itself uses."""
+    """Leads to the movie page, at the address in the settings or else the one this screen uses."""
     host = request.headers.get("host", "")
-    if not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]{1,100}", host):
+    if not cfg.qr_address and not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]{1,100}", host):
         raise HTTPException(400, "Unusable address")
     out = io.BytesIO()
-    segno.make(f"{request.url.scheme}://{host}/m", error="m", micro=False).save(
+    segno.make((cfg.qr_address or f"{request.url.scheme}://{host}") + "/m", error="m", micro=False).save(
         out, kind="svg", border=3, light="#fff", omitsize=True)
     return Response(out.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-cache"})
 

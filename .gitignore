@@ -1,0 +1,6 @@
+__pycache__/
+data/
+.idea/
+.env
+# Your own logo for the critics score; it is not part of this project
+static/score-logo.*

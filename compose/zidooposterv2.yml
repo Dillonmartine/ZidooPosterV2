@@ -1,14 +1,17 @@
-version: "2.3"
 services:
   zidooposter:
-    #OLD = 1.2.2
     image: zidooposterv2:latest
     container_name: zidooposter
     environment:
-      - ZIDOO_HOST="host:9529"
-      - THEATER_NAME="Cinema"
-      - REFRESH_TIME=20
+      # Everything else is set at http://<this server>:8080/config
+      - ZIDOO_HOST=host:9529
+      # Optional: ask for a password on the settings page
+      #- CONFIG_PASSWORD=
     ports:
       - 8080:8080
+    volumes:
+      - zidooposter-data:/data
     restart: always
 
+volumes:
+  zidooposter-data:

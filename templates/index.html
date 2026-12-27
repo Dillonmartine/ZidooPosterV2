@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{THEATER_NAME}}</title>
+<style>
+@font-face { font-family: "Sofia Display"; font-weight: 700; font-display: block;
+  src: url(/static/fonts/sofia-sans-extra-condensed-latin-ext-700-normal.woff2) format("woff2");
+  unicode-range: U+0100-02FF, U+1E00-1E9F, U+1EF2-1EFF; }
+@font-face { font-family: "Sofia Display"; font-weight: 700; font-display: block;
+  src: url(/static/fonts/sofia-sans-extra-condensed-latin-700-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122; }
+@font-face { font-family: "Sofia Text"; font-weight: 500; font-display: block;
+  src: url(/static/fonts/sofia-sans-condensed-latin-ext-500-normal.woff2) format("woff2");
+  unicode-range: U+0100-02FF, U+1E00-1E9F, U+1EF2-1EFF; }
+@font-face { font-family: "Sofia Text"; font-weight: 500; font-display: block;
+  src: url(/static/fonts/sofia-sans-condensed-latin-500-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #000; color: #fff; cursor: none; }
+body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif; }
+
+/* Everything lives in #stage, which can be turned for a sideways screen. */
+#stage { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; }
+
+/* Sizes of #frame and #info are set in whole pixels by layout() below. */
+#frame, #info { position: absolute; }
+#frame { left: 0; top: 0; overflow: hidden; contain: strict; }
+
+/* Two permanent GPU layers. Only the incoming one animates, and only its
+   opacity: nothing is laid out, scaled or repainted during a transition. */
+.poster { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  opacity: 0; will-change: opacity; }
+.poster.under { z-index: 1; opacity: 1; }
+.poster.over { z-index: 2; opacity: .01; }
+.poster.over.show { opacity: 1; transition: opacity 1.4s cubic-bezier(.45, 0, .4, 1); }
+
+#info { display: flex; flex-direction: column; justify-content: space-between; contain: strict; }
+#top { display: flex; justify-content: space-between; align-items: baseline; color: #a9a9a9; }
+#status { color: var(--accent, #fff); }
+#movie, #status { transition: opacity .35s linear; }
+.quiet #movie, .quiet #status { opacity: 0; }
+
+#title { font: 700 80px/.95 "Sofia Display", "Arial Narrow", sans-serif; text-wrap: balance;
+  overflow-wrap: break-word; }
+#details { display: flex; flex-wrap: wrap; align-items: center; margin-top: .55em; color: #d6d6d6; }
+#details span { margin-right: 1.1em; white-space: nowrap; }
+#details span:empty { display: none; }
+#details span[hidden] { display: none; }
+#score svg { width: .85em; height: .85em; margin-right: .3em; vertical-align: -.06em; fill: #f5c542; }
+#score .ticket { width: 1.36em; height: .96em; margin-right: .35em; vertical-align: -.12em; fill: #8fc7e8; }
+#score img { height: 1.05em; margin-right: .3em; vertical-align: -.16em; }
+#score.rt .star, #score:not(.rt) .ticket, #score.logo .ticket, #score:not(.logo) img { display: none; }
+#score b { font-weight: inherit; }
+#formats:empty, #when:empty { display: none; }
+#formats i { font-style: normal; font-size: .82em; padding: .1em .45em; margin-right: .4em; border-radius: .2em;
+  background: #353535; color: #f0f0f0; }
+#details #formats { margin-right: .8em; }
+#details #when { margin-right: 0; color: var(--accent, #fff); }
+#rating { border: 2px solid currentColor; padding: .02em .4em; }
+
+/* The bar is scaled, not resized, so moving it costs no layout or paint. */
+#track { position: absolute; left: 0; height: 6px; overflow: hidden; background: #333; visibility: hidden; }
+#bar { height: 100%; background: var(--accent, #fff); transform: scaleX(0);
+  transform-origin: 0 0; will-change: transform; }
+.playing #track { visibility: visible; }
+
+.modern.landscape #info { justify-content: flex-start; }
+.modern.landscape #top { display: block; }
+.modern.landscape #name { font-size: 1.25em; color: #fff; }
+.modern.landscape #movie { margin-top: auto; }
+.modern.landscape #status { margin-top: .2em; }
+
+/* Trailers cover the poster in portrait and the whole screen in landscape. */
+#screen { position: absolute; z-index: 4; background: #000; overflow: hidden; visibility: hidden;
+  pointer-events: none; }
+#screen.on { visibility: visible; }
+#screen > * { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+
+#offline { position: absolute; z-index: 3; right: 1.3em; bottom: 1.2em; font-size: calc(var(--text) * .7);
+  color: #a9a9a9; visibility: hidden; }
+.offline #offline { visibility: visible; }
+
+/* The code for phones, only between movies. */
+#qr { position: absolute; z-index: 3; display: none; text-align: center; font-size: calc(var(--text) * .6);
+  line-height: 1.2; color: #b5b5b5; }
+#qr img { display: block; width: 100%; margin-bottom: .3em; }
+.qr #qr { display: block; }
+.qr #movie { padding: var(--aside); }
+.offline #qr { visibility: hidden; }
+
+/* ---- Lightbox: a framed poster case under a lit marquee ----
+   The frame and glow are painted once, behind the poster layers. */
+.lightbox #frame { z-index: 1; }   /* the marquee's glow stays behind the poster */
+.lightbox #info { contain: none; display: block; padding: 0; }
+.lightbox #top, .lightbox #movie { position: absolute; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; margin: 0; text-align: center; }
+.lightbox #top { background: radial-gradient(ellipse at center, #fffaf0 30%, #f1dfb8 100%);
+  color: #14100a; white-space: nowrap; overflow: hidden; }
+.lightbox #top, .lightbox #frame {
+  box-shadow: 0 0 0 var(--gap) #000, 0 0 0 var(--rim) #8d8779, 0 0 0 calc(var(--rim) + 2px) #3b382f,
+    0 0 calc(var(--rim) * 5) calc(var(--rim) * 1.2) rgba(255, 226, 170, .22); }
+.lightbox #name { color: inherit; font-size: 1em; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
+.lightbox #status { color: inherit; opacity: 1; transition: none; margin: 0; text-transform: uppercase;
+  font: 700 var(--marquee)/1 "Sofia Display", "Arial Narrow", sans-serif; letter-spacing: .035em; }
+.lightbox #title { width: 100%; }
+.lightbox #details { justify-content: center; margin-top: .35em; color: #b9b2a3; }
+.lightbox #details span { margin: 0 .55em; }
+.lightbox:not(.landscape) #offline { left: 0; right: 0; top: var(--strip); bottom: auto; text-align: center;
+  line-height: 1; }
+.lightbox #details #when { color: #ffe9bd; }
+.lightbox #bar { background: #ffe9bd; }
+</style>
+</head>
+<body class="quiet">
+<div id="stage">
+<div id="frame">
+  <img class="poster" alt="">
+  <img class="poster" alt="">
+</div>
+<div id="info">
+  <div id="top"><div id="name">{{THEATER_NAME}}</div><div id="status"></div></div>
+  <div id="movie">
+    <h1 id="title"></h1>
+    <div id="details"><span id="rating"></span><span id="score" hidden><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.200-.9z"/></svg><svg class="ticket" viewBox="0 0 34 24" role="img" aria-label="Critics"><path fill-rule="evenodd" d="M3 3h28a2 2 0 0 1 2 2v4a3 3 0 0 0 0 6v4a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-4a3 3 0 0 0 0-6V5a2 2 0 0 1 2-2zM22 5.5h2v3h-2zM22 10.5h2v3h-2zM22 15.5h2v3h-2z"/></svg><img alt="Critics"><b></b></span><span id="runtime"></span><span id="release"></span><span id="formats"></span><span id="when"></span></div>
+  </div>
+</div>
+<div id="screen"></div>
+<div id="qr"><img alt="">Pick a movie</div>
+<div id="offline">Media player offline</div>
+<div id="track"><div id="bar"></div></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var BUILD = "{{BUILD}}";
+  var asked = /[?&]style=(modern|lightbox)\b/.exec(location.search);
+  var STYLE = asked ? asked[1] : "{{STYLE}}";   // ?style= overrides the server setting
+  var turned = /[?&]rotate=(0|90|270)\b/.exec(location.search);
+  var ROTATE = +(turned ? turned[1] : "{{ROTATE}}");
+  var QR = "{{SHOW_QR}}" === "on";
+  var SCORE_LOGO = "{{SCORE_LOGO}}";
+  var FADE = 1400, TEXT_FADE = 350, RETRY = 5000;
+  var $ = function (id) { return document.getElementById(id); };
+  var body = document.body, root = document.documentElement;
+  var layers = document.querySelectorAll(".poster");
+  var front = 0;           // index of the visible layer
+  var shown = null;        // state on screen
+  var wanted = null;       // latest state from the server
+  var busy = false;        // a poster change is under way
+  var box = { w: 0, h: 0 };
+  var clock = null;        // { position, duration, paused, at }
+
+  // ---- Layout: the poster fills the screen edge to edge ----
+  function px(el, l, t, w, h) {
+    el.style.left = l + "px"; el.style.top = t + "px";
+    el.style.width = w + "px"; el.style.height = h + "px";
+  }
+  // Screen size as the page sees it, after any rotation.
+  function view() {
+    var w = window.innerWidth, h = window.innerHeight;
+    return ROTATE ? { w: h, h: w } : { w: w, h: h };
+  }
+  function layout() {
+    var v = view(), W = v.w, H = v.h, portrait = H > W;
+    var w, h, unit, pad;
+    px($("stage"), 0, 0, W, H);
+    $("stage").style.transform = ROTATE === 90 ? "translate(" + H + "px,0) rotate(90deg)" :
+      ROTATE === 270 ? "translate(0," + W + "px) rotate(-90deg)" : "none";
+    if (STYLE === "lightbox") { layoutLightbox(W, H, portrait); return; }
+    if (portrait) {
+      h = Math.min(Math.round(W * 1.5), Math.round(H * 0.845));
+      w = Math.min(W, Math.round(h / 1.5));
+      unit = Math.min(W / 1080, H / 1920);
+      pad = Math.round(36 * unit);
+      px($("frame"), Math.round((W - w) / 2), 0, w, h);
+      px($("info"), 0, h + 6, W, H - h - 6);
+      px($("track"), 0, h, W, 6);
+      $("info").style.padding = Math.round(20 * unit) + "px " + pad + "px " + Math.round(28 * unit) + "px";
+      placeQr(W - pad, H - Math.round(18 * unit), Math.round(174 * unit), Math.round(24 * unit), "0 ");
+    } else {
+      h = H;
+      w = Math.min(Math.round(H / 1.5), Math.round(W * 0.6));
+      h = Math.round(w * 1.5);
+      unit = Math.min(W / 1920, H / 1080);
+      pad = Math.round(72 * unit);
+      px($("frame"), 0, Math.round((H - h) / 2), w, h);
+      px($("info"), w, 0, W - w, H);
+      px($("track"), w, H - 6, W - w, 6);
+      $("info").style.padding = pad + "px";
+      placeQr(W - pad, H - pad, Math.round(210 * unit), Math.round(40 * unit), "0 ");
+    }
+    body.classList.toggle("landscape", !portrait);
+    root.style.setProperty("--text", Math.max(14, Math.round((portrait ? 38 : 40) * unit)) + "px");
+    box = { w: w, h: h, unit: unit, portrait: portrait };
+    fitTitle();
+  }
+  // Puts the code with its bottom right corner at x, y. The text next to it
+  // gives way: on one side, or on both where it is centred.
+  function placeQr(x, y, size, gap, sides) {
+    var el = $("qr");
+    el.style.width = size + "px"; el.style.left = x - size + "px"; el.style.bottom = view().h - y + "px";
+    root.style.setProperty("--aside", sides === "0 " ? "0 " + (size + gap) + "px 0 0" : "0 " + (size + gap) + "px");
+  }
+  function layoutLightbox(W, H, portrait) {
+    var unit = portrait ? Math.min(W / 1080, H / 1920) : Math.min(W / 1920, H / 1080);
+    var u = function (n) { return Math.round(n * unit); };
+    var rim = u(16), w, h, l, t, head, movie;
+    root.style.setProperty("--gap", u(6) + "px");
+    root.style.setProperty("--rim", rim + "px");
+    root.style.setProperty("--text", Math.max(14, u(portrait ? 36 : 40)) + "px");
+    root.style.setProperty("--marquee", u(portrait ? 136 : 150) + "px");
+    if (portrait) {
+      t = u(44) + u(206) + u(52);
+      h = H - t - u(262);
+      w = Math.min(Math.round(h / 1.5), W - 2 * u(44));
+      h = Math.round(w * 1.5);
+      t += Math.round((H - t - u(262) - h) / 2);    // centre on unusual screens
+      l = Math.round((W - w) / 2);
+      head = [l, t - u(258), w, u(206)];
+      movie = [l, t + h + u(48), w, H - t - h - u(64)];
+    } else {
+      h = H - 2 * u(64);
+      w = Math.min(Math.round(h / 1.5), Math.round(W * 0.42));
+      h = Math.round(w * 1.5);
+      l = u(100); t = Math.round((H - h) / 2);
+      var x = l + w + u(110);
+      head = [x, t, W - x - u(100), u(290)];
+      movie = [x, t + u(330), W - x - u(100), h - u(330)];
+    }
+    px($("frame"), l, t, w, h);
+    px($("info"), 0, 0, W, H);
+    px($("top"), head[0], head[1], head[2], head[3]);
+    px($("movie"), movie[0], movie[1], movie[2], movie[3]);
+    if (portrait) placeQr(l + w, H - u(20), u(146), u(14), "both");
+    else placeQr(W - u(100), t + h, u(190), u(20), "both");
+    body.classList.toggle("landscape", !portrait);
+    root.style.setProperty("--strip", t + h + rim + u(9) + "px");
+    px($("track"), l, t + h + rim + u(10), w, Math.max(3, u(6)));
+    box = { w: w, h: h, unit: unit, portrait: portrait, movieHeight: movie[3] };
+    fitTitle();
+  }
+  // Largest title size that fits, tried from big to small.
+  function fitTitle() {
+    var t = $("title"), room, size;
+    if (STYLE === "lightbox") {              // long signs get smaller letters
+      var sign = $("status"), full = parseFloat(getComputedStyle(root).getPropertyValue("--marquee"));
+      for (size = full; size > 12; size *= 0.94) {
+        sign.style.fontSize = size + "px";
+        if (sign.offsetWidth <= $("top").clientWidth * 0.94) break;
+      }
+    }
+    if (box.movieHeight) {
+      for (size = Math.round((box.portrait ? 84 : 150) * box.unit); size >= 36 * box.unit; size = Math.floor(size * 0.9)) {
+        t.style.fontSize = size + "px";
+        if (t.offsetHeight + $("details").offsetHeight + 14 * box.unit <= box.movieHeight && t.scrollWidth <= t.clientWidth) break;
+      }
+      return;
+    }
+    var big = Math.round((box.portrait ? 112 : 190) * box.unit), small = Math.round(44 * box.unit);
+    for (size = big; size >= small; size = Math.floor(size * 0.9)) {
+      t.style.fontSize = size + "px";
+      room = $("info").clientHeight - $("top").offsetHeight - parseFloat(getComputedStyle($("info")).paddingTop)
+           - parseFloat(getComputedStyle($("info")).paddingBottom) - 8 * box.unit;
+      if ($("movie").offsetHeight <= room * (box.portrait ? 1 : 0.75) && t.scrollWidth <= t.clientWidth) break;
+    }
+  }
+
+  // ---- Posters ----
+  function posterUrl(key) {
+    var r = window.devicePixelRatio || 1;
+    var w = Math.min(2160, Math.round(box.w * r)), h = Math.min(3240, Math.round(box.h * r));
+    return "/poster/" + encodeURIComponent(key) + "/" + w + "x" + h + ".jpg";
+  }
+  // Resolves once the image is downloaded AND decoded, so the fade never stalls.
+  function load(img, url) {
+    return new Promise(function (ok, fail) {
+      img.onload = function () {
+        (img.decode ? img.decode() : Promise.resolve()).then(ok, ok);
+      };
+      img.onerror = fail;
+      img.src = url;
+    });
+  }
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+
+  // Resolves when the screen is drawing evenly again, so that uploading the
+  // poster and drawing the text are over before the fade begins.
+  function settled() {
+    return new Promise(function (ok) {
+      var began = performance.now(), last = began, calm = 0;
+      requestAnimationFrame(function step(now) {
+        calm = now - last < 40 ? calm + 1 : 0;
+        last = now;
+        if (calm >= 6 || now - began > 2500) ok(Math.round(now - began));
+        else requestAnimationFrame(step);
+      });
+    });
+  }
+  // Counts the frames of a fade and reports them; see /stats.
+  var gpu = (function () {
+    try {
+      var gl = document.createElement("canvas").getContext("webgl");
+      var x = gl.getExtension("WEBGL_debug_renderer_info");
+      var name = gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+      gl.getExtension("WEBGL_lose_context").loseContext();
+      return name;
+    } catch (e) { return "none"; }
+  })();
+  function measureFade(settle) {
+    var frames = 0, worst = 0, began = performance.now(), last = began;
+    requestAnimationFrame(function step(now) {
+      frames++; worst = Math.max(worst, now - last); last = now;
+      if (now - began < FADE) { requestAnimationFrame(step); return; }
+      if (socket && socket.readyState === 1) socket.send(JSON.stringify({
+        type: "fade", fps: Math.round(frames * 1000 / (now - began)), worst_gap_ms: Math.round(worst),
+        settle_ms: settle, gpu: gpu, poster: box.w + "x" + box.h,
+        screen: window.innerWidth + "x" + window.innerHeight + (ROTATE ? " rotated " + ROTATE : "")
+      }));
+    });
+  }
+
+  function setText(s) {
+    $("title").textContent = s.title;
+    $("rating").textContent = s.rating;
+    $("score").hidden = !s.score;
+    var rt = s.score_from === "rt", logo = rt && !!SCORE_LOGO;
+    $("score").className = (rt ? "rt" : "") + (logo ? " logo" : "");
+    if (logo) $("score").querySelector("img").src = "/static/" + SCORE_LOGO;
+    $("score").lastChild.textContent = s.score;
+    $("runtime").textContent = s.runtime;
+    $("release").textContent = s.playing || s.feature || s.coming ? "" : s.release;
+    $("formats").textContent = "";
+    s.formats.forEach(function (f) { var i = document.createElement("i"); i.textContent = f; $("formats").append(i); });
+    $("status").textContent = s.playing ? "Now playing" : s.feature ? startsAt(s.feature) : s.coming ? comingAt(s.coming) : "Recently added";
+    showWhen(s);
+    body.classList.toggle("qr", QR && !s.playing);
+    root.style.setProperty("--accent", s.accent);
+    fitTitle();
+  }
+  // ---- Times, on this screen's own clock ----
+  function timeText(d) { return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
+  function startsAt(at) {
+    var d = new Date(at * 1000), day = new Date(d), today = new Date();
+    day.setHours(0, 0, 0, 0); today.setHours(0, 0, 0, 0);
+    var days = Math.round((day - today) / 864e5);
+    return (days <= 0 ? (d.getHours() >= 17 ? "Tonight" : "Today") : days === 1 ? "Tomorrow" :
+      d.toLocaleDateString("en-US", { weekday: "long" })) + " at " + timeText(d);
+  }
+  // "Coming tonight at 7:30 PM", "Coming Friday at 7:30 PM", or with the date once a weekday could mean two days.
+  function comingAt(at) {
+    var d = new Date(at * 1000), day = new Date(d), today = new Date();
+    day.setHours(0, 0, 0, 0); today.setHours(0, 0, 0, 0);
+    var days = Math.round((day - today) / 864e5);
+    return "Coming " + (days <= 0 ? (d.getHours() >= 17 ? "tonight" : "today") : days === 1 ? "tomorrow" : d.toLocaleDateString("en-US", days < 7 ? { weekday: "long" } : { month: "short", day: "numeric" })) +
+      " at " + timeText(d);
+  }
+  // "Ends at 9:42 PM" or "Starts in 2h 14m". Written only when it changes.
+  function showWhen(s) {
+    var text = "", left;
+    if (s.playing && s.duration > 0) {
+      left = s.duration - s.position - (s.paused ? 0 : (Date.now() - s.at) / 1000);
+      text = "Ends at " + timeText(new Date(Date.now() + Math.max(0, left) * 1000));
+    } else if (s.feature) {
+      left = Math.round(s.feature - Date.now() / 1000);
+      var h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
+      text = left <= 0 ? "Starting soon" : "Starts in " + (left < 600 ? m + ":" + (sec < 10 ? "0" : "") + sec :
+        (h ? h + "h " : "") + (m || !h ? m + "m" : "")).trim();
+    }
+    if ($("when").textContent !== text) $("when").textContent = text;
+  }
+  // Everything setText() draws, to tell whether it must run again.
+  function words(s) {
+    return JSON.stringify([s.title, s.rating, s.score, s.runtime, s.release, s.formats, s.playing, s.feature, s.coming, s.accent]);
+  }
+
+  function setPlaying(s) {
+    body.classList.toggle("playing", s.playing && s.duration > 0);
+    clock = s.playing ? { position: s.position, duration: s.duration, paused: s.paused, at: s.at } : null;
+    tick();
+  }
+
+  function render() {
+    if (busy || !wanted) return;
+    var s = wanted;
+    if (shown && shown.poster === s.poster) {
+      // Same poster: leave the picture alone.
+      if (words(shown) !== words(s)) setText(s);
+      setPlaying(s);
+      shown = s;
+      return;
+    }
+    busy = true;
+    var next = layers[1 - front], prev = layers[front];
+    load(next, posterUrl(s.poster)).then(function () {
+      body.classList.add("quiet");
+      next.className = "poster over";      // nearly invisible: uploads it to the GPU
+      return wait(TEXT_FADE + 100).then(function () {
+        setText(s);
+        setPlaying(s);
+        return settled();
+      }).then(function (settle) {
+        next.className = "poster over show";
+        measureFade(settle);
+        return wait(FADE + 150);
+      }).then(function () {
+        next.className = "poster under";
+        prev.className = "poster";
+        prev.removeAttribute("src");       // free the old bitmap
+        front = 1 - front;
+        shown = s;
+        body.classList.remove("quiet");
+        return wait(TEXT_FADE);
+      });
+    }).then(function () {
+      busy = false;
+      if (wanted !== s) render();          // something changed meanwhile
+      syncTrailer();
+    }, function () {
+      setTimeout(function () { busy = false; render(); }, RETRY);
+    });
+  }
+
+  // ---- Trailers ----
+  var SOUND = "{{TRAILER_SOUND}}" === "on";
+  // How much an upright screen enlarges the picture, trimming its sides.
+  var ZOOM = { whole: 1, large: 1.5, larger: 2, fill: 99 }["{{TRAILER_SIZE}}"] || 1;
+  var START_LIMIT = 25000;                     // give up if nothing plays by then
+  // The player is laid out at 480p and scaled up by the GPU: YouTube picks its
+  // stream by player size, and 480p is what a Raspberry Pi 2 can decode.
+  var VW = 854, VH = 480;
+  var socket = null, trailer = null;           // the running trailer
+  var finished = null;                         // report for the last one, kept for reconnects
+  var ytReady = null;
+
+  function loadYouTube() {
+    if (!ytReady) ytReady = new Promise(function (ok, fail) {
+      var s = document.createElement("script");
+      window.onYouTubeIframeAPIReady = ok;
+      s.src = "https://www.youtube.com/iframe_api";
+      s.onerror = function () { ytReady = null; s.remove(); fail(); };
+      document.head.appendChild(s);
+    });
+    return ytReady;
+  }
+  function placeScreen() {
+    var W = view().w, H = view().h, f = $("frame"), el = $("screen").firstChild;
+    var x = 0, y = 0, w = W, h = H, k;
+    if (box.portrait) { x = f.offsetLeft; y = f.offsetTop; w = f.offsetWidth; h = f.offsetHeight; }
+    px($("screen"), x, y, w, h);
+    if (!el) return;
+    k = Math.min(w / VW, h / VH);
+    if (box.portrait) k = Math.min(k * ZOOM, Math.max(w / VW, h / VH));
+    el.style.width = VW + "px"; el.style.height = VH + "px";
+    el.style.transform = "translate(" + Math.round((w - VW * k) / 2) + "px," +
+      Math.round((h - VH * k) / 2) + "px) scale(" + k + ")";
+  }
+  function report() {
+    if (finished && socket && socket.readyState === 1) socket.send(JSON.stringify(finished));
+  }
+  function stopTrailer(blocked) {
+    var t = trailer;
+    if (!t) return;
+    trailer = null;
+    clearTimeout(t.limit); clearTimeout(t.quiet); clearInterval(t.watch);
+    $("screen").classList.remove("on");
+    try { if (t.player) t.player.destroy(); } catch (e) {}
+    $("screen").textContent = "";              // frees the player's memory
+    finished = { type: "trailer_done", token: t.token, blocked: blocked === true };
+    report();
+  }
+  function startTrailer(info) {
+    var t = trailer = { token: info.token };
+    function live() { return trailer === t; }
+    function visible() {
+      if (!live()) return;
+      clearTimeout(t.limit); clearTimeout(t.quiet);
+      $("screen").classList.add("on");         // shown only once it is moving
+    }
+    t.limit = setTimeout(function () { if (live()) stopTrailer(); }, START_LIMIT);
+
+    loadYouTube().then(function () {
+      if (!live()) return;
+      var slot = document.createElement("div");
+      $("screen").appendChild(slot);
+      t.player = new YT.Player(slot, {
+        width: VW, height: VH, videoId: info.youtube,
+        playerVars: { autoplay: 1, mute: SOUND ? 0 : 1, controls: 0, disablekb: 1, fs: 0,
+          iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin },
+        events: {
+          onReady: function (e) {
+            if (!live()) return;
+            placeScreen();
+            e.target.playVideo();
+            // Sound refused by the browser: play it silently instead.
+            if (SOUND) t.quiet = setTimeout(function () {
+              if (live()) { e.target.mute(); e.target.playVideo(); }
+            }, 6000);
+          },
+          onStateChange: function (e) {
+            if (!live()) return;
+            if (e.data === 0) stopTrailer();
+            if (e.data === 1) {
+              visible();
+              // Leave just before the end, ahead of YouTube's suggestions.
+              if (!t.watch) t.watch = setInterval(function () {
+                var d = e.target.getDuration();
+                var at = e.target.getCurrentTime();
+                if (live() && ((d && at > d - 1) || at >= info.limit)) stopTrailer();
+              }, 500);
+            }
+          },
+          // 2, 100, 101, 150: bad id, removed, or embedding not allowed
+          onError: function (e) {
+            if (live()) stopTrailer([2, 100, 101, 150].indexOf(e.data) >= 0);
+          }
+        }
+      });
+      placeScreen();
+    }, function () { if (live()) stopTrailer(); });
+  }
+  // Called whenever the poster on screen is settled.
+  function syncTrailer() {
+    var info = wanted && wanted.trailer;
+    if (trailer && (!info || info.token !== trailer.token)) stopTrailer();
+    if (!info || trailer || busy) return;
+    if (finished && finished.token === info.token) { report(); return; }
+    if (shown && shown.poster === wanted.poster) startTrailer(info);
+  }
+
+  // ---- Progress: once a second is finer than a pixel on a full movie ----
+  function tick() {
+    if (!clock || !clock.duration) return;
+    var p = clock.position + (clock.paused ? 0 : (Date.now() - clock.at) / 1000);
+    $("bar").style.transform = "scaleX(" + Math.max(0, Math.min(1, p / clock.duration)).toFixed(4) + ")";
+  }
+  setInterval(function () { tick(); if (shown && !busy) showWhen(shown); }, 1000);
+
+  // ---- Connection ----
+  function connect() {
+    var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    var last = Date.now();
+    socket = ws;
+    var watchdog = setInterval(function () {
+      if (Date.now() - last > 150000) ws.close();
+    }, 15000);
+    ws.onmessage = function (e) {
+      last = Date.now();
+      var m = JSON.parse(e.data);
+      if (m.type !== "state") return;
+      if (m.build !== BUILD) { ws.onclose = null; location.reload(); return; }
+      body.classList.toggle("offline", m.offline);   // the poster stays as it is
+      if (!m.poster) return;
+      m.at = Date.now();
+      wanted = m;
+      render();
+      syncTrailer();
+    };
+    ws.onclose = function () { clearInterval(watchdog); setTimeout(connect, 3000); };
+  }
+
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      layout();
+      placeScreen();
+      if (shown && !busy) load(layers[front], posterUrl(shown.poster)).catch(function () {});
+    }, 300);
+  });
+  body.classList.add(STYLE);
+  if (QR) $("qr").firstChild.src = "/qr.svg";
+  layout();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTitle);
+  connect();
+})();
+</script>
+</body>
+</html>

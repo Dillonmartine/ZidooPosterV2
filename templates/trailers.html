@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trailers found</title>
+<style>
+@font-face { font-family: "Sofia Display"; font-weight: 700;
+  src: url(/static/fonts/sofia-sans-extra-condensed-latin-700-normal.woff2) format("woff2"); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #14110d; color: #f3ecdf; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 20px 60px; }
+h1 { font: 700 44px/1 "Sofia Display", "Arial Narrow", sans-serif; margin: 0 0 6px; }
+ul { list-style: none; margin: 24px 0 0; padding: 0; }
+li { padding: 12px 0; border-bottom: 1px solid #332c22; }
+strong { display: block; font-weight: 600; }
+.small { color: #b9ae9b; font-size: 14px; }
+.bad { color: #ff9c89; }
+a { color: #ffe2a6; margin-right: 14px; }
+a:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Trailers found</h1>
+  <p id="sum" role="status" style="margin:0">Asking the Zidoo for its recently added movies…</p>
+  <p class="small" id="off" hidden>Trailers are turned off right now.</p>
+  <p style="margin:12px 0 0"><a href="/config">Settings</a></p>
+  <ul id="list"></ul>
+</main>
+<script>
+(function () {
+  "use strict";
+  var sum = document.getElementById("sum"), list = document.getElementById("list");
+  var done = 0, found = 0, failed = 0, total = 0, skipped = 0;
+
+  function get(url) {
+    return fetch(url).then(function (r) {
+      return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail); return d; });
+    });
+  }
+  function count() {
+    sum.textContent = done < total ? "Checked " + done + " of " + total + " movies…" :
+      found + " of " + total + " movies have a trailer." +
+      (skipped ? " " + skipped + " of those are skipped by your age limit." : "") + (failed ? " " + failed + " could not be checked." : "");
+  }
+  function row(m) {
+    var li = document.createElement("li"), name = document.createElement("strong"), info = document.createElement("span");
+    name.textContent = m.name || "Movie " + m.id;
+    info.className = "small"; info.textContent = "Waiting…";
+    li.append(name, info); list.append(li);
+    return { movie: m, name: name, info: info };
+  }
+  function check(r) {
+    return get("/trailers/data/" + encodeURIComponent(r.movie.id)).then(function (d) {
+      if (d.title) r.name.textContent = d.title;
+      r.info.textContent = r.movie.collection ? "From the collection " + r.movie.name + ". " : "";
+      if (!d.trailers.length) { r.info.append("No trailer"); return; }
+      found++;
+      if (!d.allowed) {
+        skipped++;
+        r.info.append((d.rating ? "Rated " + d.rating : "Not rated") + ", skipped by your age limit. ");
+      }
+      d.trailers.slice(0, 4).forEach(function (t, i) {
+        var a = document.createElement("a");
+        a.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(t.id);
+        a.target = "_blank"; a.rel = "noopener";
+        a.textContent = "Trailer " + (i + 1) + (t.blocked ? " (can’t be shown here)" : "");
+        r.info.append(a);
+      });
+    }).catch(function (e) {
+      failed++; r.info.className = "small bad"; r.info.textContent = e.message || "Could not be checked";
+    }).then(function () { done++; count(); });
+  }
+  get("/trailers/data").then(function (d) {
+    document.getElementById("off").hidden = d.every > 0;
+    total = d.movies.length; count();
+    var rows = d.movies.map(row), next = 0;
+    // Three at a time, to go easy on the Zidoo.
+    function worker() { if (next < rows.length) check(rows[next++]).then(worker); }
+    worker(); worker(); worker();
+  }).catch(function (e) { sum.textContent = (e.message || "The poster server did not answer") + ". Reload to try again."; });
+})();
+</script>
+</body>
+</html>

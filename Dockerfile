@@ -22,9 +22,11 @@ RUN mkdir -p static
 
 # ----- Environment -----
 ENV PYTHONUNBUFFERED=1
+# Settings and the last poster; mount a volume here to keep them
+ENV DATA_DIR=/data
 
 # ----- Expose Port -----
-EXPOSE 8000
+EXPOSE 8080
 
 # ----- Run Command -----
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]

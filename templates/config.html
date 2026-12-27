@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poster display settings</title>
+<style>
+@font-face { font-family: "Sofia Display"; font-weight: 700;
+  src: url(/static/fonts/sofia-sans-extra-condensed-latin-700-normal.woff2) format("woff2"); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #14110d; color: #f3ecdf; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 20px 120px; }
+h1 { font: 700 44px/1 "Sofia Display", "Arial Narrow", sans-serif; margin: 0 0 6px; }
+h2 { font: 700 27px/1.1 "Sofia Display", "Arial Narrow", sans-serif; margin: 40px 0 4px; color: #ffe2a6; }
+.row { display: grid; grid-template-columns: 1fr 210px; gap: 4px 20px; align-items: center;
+  padding: 14px 0; border-bottom: 1px solid #332c22; }
+label, .label { font-weight: 600; }
+.help { grid-column: 1; margin: 0; color: #b9ae9b; font-size: 14px; }
+.control { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 8px; }
+.unit { color: #b9ae9b; font-size: 14px; min-width: 58px; }
+input, select { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: inherit;
+  background: #211c15; border: 1px solid #5b5040; border-radius: 6px; }
+input[type=checkbox] { width: 24px; min-height: 24px; accent-color: #ffd98a; }
+input[aria-invalid=true] { border-color: #ff8f7a; }
+:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
+.problem { grid-column: 1 / -1; margin: 4px 0 0; color: #ff9c89; font-size: 14px; }
+.problem:empty { display: none; }
+.note { margin: 14px 0 0; padding: 12px 14px; background: #2c2415; border-radius: 6px; }
+.note[hidden] { display: none; }
+button { min-height: 46px; padding: 0 22px; font: inherit; font-weight: 600; border-radius: 6px; cursor: pointer;
+  border: 1px solid #5b5040; background: none; color: inherit; }
+button.main { background: #ffe2a6; border-color: #ffe2a6; color: #14110d; }
+button:disabled { opacity: .55; cursor: default; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; background: #1c1812; border-top: 1px solid #332c22; }
+#bar div { max-width: 640px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 14px; align-items: center; }
+#said { flex: 1; margin: 0; font-size: 14px; line-height: 1.35; }
+a { color: #ffe2a6; }
+.links { margin-top: 32px; color: #b9ae9b; }
+.links button { display: block; margin-top: 20px; }
+@media (max-width: 560px) {
+  .row { grid-template-columns: 1fr; }
+  .control { grid-column: 1; grid-row: auto; margin-top: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Poster display settings</h1>
+  <p id="player" style="margin:0" role="status">Loading…</p>
+  <p class="note" id="lost" hidden>These settings will be lost when the container is recreated.
+    Add the <code>/data</code> volume from the new compose file to keep them.</p>
+
+  <form id="form" novalidate>
+    <h2>Theater</h2>
+    <div class="row"><label for="theater_name">Theater name</label>
+      <div class="control"><input id="theater_name" maxlength="60"></div></div>
+    <div class="row"><label for="zidoo_host">Zidoo address</label>
+      <p class="help">Its IP address. Port 9529 is added if you leave it out.</p>
+      <div class="control"><input id="zidoo_host" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50"></div></div>
+
+    <h2>Screen</h2>
+    <div class="row"><label for="display_style">Style</label>
+      <div class="control"><select id="display_style">
+        <option value="modern">Modern</option><option value="lightbox">Lobby lightbox</option></select></div></div>
+    <div class="row"><label for="display_rotate">Rotate the page</label>
+      <p class="help">For a TV mounted sideways. If it comes out upside down, pick the other direction.</p>
+      <div class="control"><select id="display_rotate">
+        <option value="0">Not rotated</option><option value="90">Turned right</option><option value="270">Turned left</option></select></div></div>
+
+    <h2>Posters</h2>
+    <div class="row"><label for="refresh_time">Time per poster</label>
+      <p class="help">A movie you start shows up within about 5 seconds, whatever this is.</p>
+      <div class="control"><input id="refresh_time" type="number" min="3" max="3600"><span class="unit">seconds</span></div></div>
+    <div class="row"><label for="recent_count">Movies to rotate through</label>
+      <p class="help">The movies added to your library most recently.</p>
+      <div class="control"><input id="recent_count" type="number" min="1" max="500"><span class="unit">movies</span></div></div>
+    <div class="row"><label for="poster_history">Don’t repeat a poster for</label>
+      <p class="help" id="historyHelp"></p>
+      <div class="control"><input id="poster_history" type="number" min="1" max="1440"><span class="unit">minutes</span></div></div>
+
+    <div class="row"><label for="poster_rating">Age limit for posters</label>
+      <p class="help">Goes by the movie’s rating. With a limit, movies without a US rating are skipped too. A movie you play or schedule always shows its poster.</p>
+      <div class="control"><select id="poster_rating">
+        <option value="any">No limit</option><option value="g">G only</option><option value="pg">Up to PG</option>
+        <option value="pg-13">Up to PG-13</option><option value="r">Up to R</option></select></div></div>
+    <div class="row"><label for="collections">Movie collections</label>
+      <p class="help">What to show when a recent addition is a whole collection.</p>
+      <div class="control"><select id="collections">
+        <option value="release">Its newest release</option><option value="added">Its last added movie</option>
+        <option value="poster">The collection’s poster</option></select></div></div>
+
+    <div class="row"><label for="takeover">A scheduled movie takes over the screen</label>
+      <p class="help">From then on only its poster and countdown show. Before that, the usual posters and trailers do.</p>
+      <div class="control"><select id="takeover">
+        <option value="day">All day</option><option value="12">12 hours before</option><option value="8">8 hours before</option>
+        <option value="6">6 hours before</option><option value="4">4 hours before</option><option value="3">3 hours before</option>
+        <option value="2">2 hours before</option><option value="1">1 hour before</option></select></div></div>
+    <div class="row"><label for="coming_every">Show a “Coming” poster after</label>
+      <p class="help" id="comingHelp"></p>
+      <div class="control"><input id="coming_every" type="number" min="0" max="1000"><span class="unit">posters</span></div></div>
+
+    <h2>Trailers</h2>
+    <div class="row"><label for="trailer_every">Play a trailer after</label>
+      <p class="help" id="trailerHelp"></p>
+      <div class="control"><input id="trailer_every" type="number" min="0" max="1000"><span class="unit">posters</span></div></div>
+    <div class="row"><label for="trailer_rating">Age limit for trailers</label>
+      <p class="help">Goes by the movie’s rating. With a limit, movies without a US rating are skipped too. The limit for posters also applies to trailers.</p>
+      <div class="control"><select id="trailer_rating">
+        <option value="any">No limit</option><option value="g">G only</option><option value="pg">Up to PG</option>
+        <option value="pg-13">Up to PG-13</option><option value="r">Up to R</option></select></div></div>
+    <div class="row"><label for="trailer_limit">Stop a trailer after</label>
+      <p class="help" id="limitHelp"></p>
+      <div class="control"><input id="trailer_limit" type="number" min="0" max="900"><span class="unit">seconds</span></div></div>
+    <div class="row"><label for="trailer_size">Trailer size</label>
+      <p class="help">For upright screens. Bigger sizes cut off the left and right of the picture.</p>
+      <div class="control"><select id="trailer_size">
+        <option value="whole">Whole picture</option><option value="large">Large (trims a third)</option>
+        <option value="larger">Larger (trims half)</option><option value="fill">Fill the poster area</option></select></div></div>
+    <div class="row"><label for="trailer_sound">Play trailer sound</label>
+      <p class="help">Chromium must also be started with <code>--autoplay-policy=no-user-gesture-required</code>.</p>
+      <div class="control"><input id="trailer_sound" type="checkbox"></div></div>
+
+    <h2>Phones</h2>
+    <div class="row"><label for="show_qr">Show a QR code</label>
+      <p class="help">It appears on the poster screen between movies and opens the <a href="/movies">movie page</a> on a phone.</p>
+      <div class="control"><input id="show_qr" type="checkbox"></div></div>
+    <div class="row"><label for="play_pin">PIN for playing</label>
+      <p class="help">Phones must enter it to start a movie, change the schedule or clear votes. Without one, anyone on your network can. <span id="pinState"></span></p>
+      <div class="control"><input id="play_pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></div></div>
+
+    <h2>Control4</h2>
+    <div class="row"><label for="control4_on">Start movies through Control4</label>
+      <p class="help">Turns the theater on first. Needs the Zidoo Movies driver, version 1.10 or later. When this is off, movies start directly on the Zidoo.</p>
+      <div class="control"><input id="control4_on" type="checkbox"></div></div>
+    <div class="row"><label for="control4_host">Controller address</label>
+      <p class="help">Its IP address. Port 8377 is added if you leave it out.</p>
+      <div class="control"><input id="control4_host" inputmode="url" autocapitalize="off" spellcheck="false"></div></div>
+    <div class="row"><label for="control4_key">Poster Display Key</label>
+      <p class="help">From the driver’s properties in Composer. <span id="c4State"></span></p>
+      <div class="control"><input id="control4_key" type="password" autocomplete="off" spellcheck="false"></div></div>
+
+    <h2>Scores</h2>
+    <div class="row"><label for="omdb_api_key">OMDb key</label>
+      <p class="help">Shows Rotten Tomatoes scores. Get a <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener">free key</a>.
+        <span id="keyState"></span></p>
+      <div class="control"><input id="omdb_api_key" type="password" autocomplete="off" spellcheck="false"></div></div>
+  </form>
+
+  <div class="links">Check: <a href="/trailers">trailers found</a>, <a href="/playing">what is playing</a>, <a href="/stats">fade smoothness</a>, <a href="/">poster page</a>
+    <button type="button" id="removeKey" hidden>Remove OMDb key</button>
+    <button type="button" id="removePin" hidden>Remove PIN</button>
+    <button type="button" id="reset">Reset to the compose file’s values</button></div>
+</main>
+<div id="bar"><div><p id="said" role="status"></p><button class="main" id="save" form="form">Save</button></div></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var names = ["theater_name", "zidoo_host", "display_style", "display_rotate", "refresh_time", "recent_count",
+    "poster_history", "poster_rating", "collections", "takeover", "coming_every", "trailer_every", "trailer_rating", "trailer_limit", "trailer_size", "trailer_sound", "show_qr", "control4_on", "control4_host"];
+  var secrets = ["omdb_api_key", "play_pin", "control4_key"], checks = ["trailer_sound", "show_qr", "control4_on"];
+  names.concat(secrets).forEach(function (n) {
+    var p = document.createElement("p");
+    p.className = "problem"; p.id = n + "_problem";
+    $(n).closest(".row").appendChild(p);
+    $(n).setAttribute("aria-describedby", p.id);
+  });
+
+  function time(seconds) {
+    if (seconds < 90) return Math.round(seconds) + " seconds";
+    var m = seconds / 60;
+    return m < 90 ? "about " + (m < 10 ? Math.round(m * 2) / 2 : Math.round(m)) + " minutes" : "about " + Math.round(m / 6) / 10 + " hours";
+  }
+  function hints() {
+    var each = +$("refresh_time").value, every = +$("trailer_every").value;
+    var movies = +$("recent_count").value, history = +$("poster_history").value * 60;
+    $("trailerHelp").textContent = !every ? "0 turns trailers off." :
+      each ? "That is " + time(each * every) + " of posters between trailers. 0 turns them off." : "";
+    var coming = +$("coming_every").value;
+    $("comingHelp").innerHTML = "For movies on the <a href=\"/movies#upcoming\">schedule</a> in the next 14 days. " + (!coming ? "0 turns them off." :
+      each ? "That is one every " + time(each * (coming + 1)) + ". 0 turns them off." : "");
+    var limit = +$("trailer_limit").value;
+    $("limitHelp").textContent = !limit ? "0 plays the whole trailer." :
+      (limit < 90 ? "" : "That is " + time(limit) + ". ") + "Shorter trailers end by themselves. 0 plays the whole trailer.";
+    var round = each * movies;
+    $("historyHelp").textContent = !round || !history ? "" : round >= history ? "" :
+      "All " + movies + " movies are shown in " + time(round) + ", so posters will return sooner than this. To avoid that, use at least " +
+      Math.ceil(history / each) + " movies.";
+  }
+  function show(d) {
+    names.forEach(function (n) {
+      if (checks.indexOf(n) >= 0) $(n).checked = d[n]; else $(n).value = d[n];
+    });
+    $("omdb_api_key").value = "";
+    $("omdb_api_key").placeholder = d.omdb_key_set ? "Saved, not shown" : "";
+    $("keyState").textContent = d.omdb_key_set ? "Leave empty to keep the saved one." : "";
+    $("removeKey").hidden = !d.omdb_key_set;
+    $("play_pin").value = $("control4_key").value = "";
+    $("control4_key").placeholder = d.control4_key_set ? "Saved, not shown" : "";
+    $("c4State").textContent = d.control4_key_set ? "Leave empty to keep the saved one." : "";
+    $("play_pin").placeholder = d.play_pin_set ? "Saved, not shown" : "No PIN";
+    $("pinState").textContent = d.play_pin_set ? "Leave empty to keep the saved one." : "";
+    $("removePin").hidden = !d.play_pin_set;
+    $("lost").hidden = d.kept;
+    $("player").textContent = d.offline ? "The Zidoo is not answering at " + (d.zidoo_host || "(no address yet)") + "." :
+      "Connected to the Zidoo at " + d.zidoo_host + ".";
+    hints();
+  }
+  function problems(list) {
+    var first = null;
+    names.concat(secrets).forEach(function (n) {
+      $(n + "_problem").textContent = list[n] || "";
+      $(n).setAttribute("aria-invalid", list[n] ? "true" : "false");
+      if (list[n] && !first) first = $(n);
+    });
+    if (first) first.focus();
+  }
+  function send(changes, done) {
+    $("save").disabled = true; $("said").textContent = "Saving…";
+    fetch("/config/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changes) })
+      .then(function (r) {
+        return r.json().then(function (d) {
+          if (d.problems) { problems(d.problems); $("said").textContent = "Not saved. Fix the marked settings."; return; }
+          if (!r.ok) { $("said").textContent = "Not saved. " + (d.detail || "The server refused the change."); return; }
+          problems({}); show(d);
+          var text = done;
+          if (d.offline) text += " The Zidoo is not answering, so check its address.";
+          if (d.key_works === true) text += " The OMDb key works.";
+          if (d.key_works === false) text += " OMDb refused the key. New keys work only after you open the activation link in their email.";
+          if (d.control4_problem) text += " " + d.control4_problem;
+          else if (d.control4_on && d.control4_host) text += " Control4 answered.";
+          else if (d.control4_on) text += " Enter the controller address to use Control4.";
+          $("said").textContent = text;
+        });
+      })
+      .catch(function () { $("said").textContent = "Not saved. The poster server did not answer."; })
+      .then(function () { $("save").disabled = false; });
+  }
+  $("form").addEventListener("input", hints);
+  $("form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var c = {};
+    names.forEach(function (n) { c[n] = checks.indexOf(n) >= 0 ? $(n).checked : $(n).value; });
+    secrets.forEach(function (n) { if ($(n).value.trim()) c[n] = $(n).value; });
+    send(c, "Saved. The screen updates by itself.");
+  });
+  $("removeKey").onclick = function () { send({ omdb_api_key: "" }, "OMDb key removed."); };
+  $("removePin").onclick = function () { send({ play_pin: "" }, "PIN removed."); };
+  var sure = 0;
+  $("reset").onclick = function () {
+    if (Date.now() - sure > 6000) {
+      sure = Date.now(); this.textContent = "Press again to discard all changes made here";
+      setTimeout(function () { $("reset").textContent = "Reset to the compose file’s values"; }, 6000);
+      return;
+    }
+    sure = 0; send({ reset: true }, "Reset to the compose file’s values.");
+  };
+  fetch("/config/data").then(function (r) { return r.json(); }).then(show)
+    .catch(function () { $("player").textContent = "The poster server did not answer. Reload to try again."; });
+})();
+</script>
+</body>
+</html>

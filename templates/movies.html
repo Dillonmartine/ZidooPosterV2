@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14110d">
+<title>Pick a movie</title>
+<style>
+@font-face { font-family: "Sofia Display"; font-weight: 700;
+  src: url(/static/fonts/sofia-sans-extra-condensed-latin-700-normal.woff2) format("woff2"); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #14110d; color: #f3ecdf; font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 0 14px 60px; }
+h1, h2 { font: 700 34px/1 "Sofia Display", "Arial Narrow", sans-serif; margin: 0; }
+header { position: sticky; top: 0; z-index: 2; background: #14110d; padding: 16px 0 10px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
+#q { width: 100%; min-height: 46px; margin-top: 12px; padding: 8px 14px; background: #211c15;
+  border: 1px solid #5b5040; border-radius: 8px; }
+#tabs { display: flex; gap: 6px; margin-top: 10px; }
+#tabs button { flex: 1 1 auto; min-height: 44px; padding: 0 4px; white-space: nowrap; background: none; border: 0; border-bottom: 3px solid #332c22; color: #b9ae9b; }
+@media (max-width: 350px) { #tabs button { font-size: 14px; } }
+#tabs button[aria-pressed=true] { border-color: #ffe2a6; color: #f3ecdf; font-weight: 600; }
+#filters { display: flex; gap: 8px; margin-top: 10px; }
+#filters select { flex: 1; min-width: 0; min-height: 44px; padding: 6px 8px; font: inherit; font-size: 15px; color: inherit;
+  background: #211c15; border: 1px solid #5b5040; border-radius: 8px; text-overflow: ellipsis; }
+#filters select.on { background: #ffe2a6; border-color: #ffe2a6; color: #14110d; }
+.note { margin: 10px 0 0; padding: 12px 14px; background: #2c2415; border-radius: 8px; display: flex; gap: 12px; align-items: center; }
+.note p { margin: 0; flex: 1; }
+.note button, .plain { min-height: 44px; padding: 0 14px; background: none; border: 1px solid #5b5040; border-radius: 8px; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; margin-top: 14px; align-items: start; }
+.card { display: block; padding: 0; background: none; border: 0; text-align: left; font-size: 14px; line-height: 1.25; }
+.card img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: #2a241b; border-radius: 4px; margin-bottom: 6px; }
+.card small { display: block; color: #b9ae9b; font-size: 13px; }
+#say { color: #b9ae9b; margin: 18px 0; }
+dialog { width: min(560px, 100%); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
+  background: #1f1a13; color: inherit; border: 0; border-radius: 14px 14px 0 0; overflow: auto; }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+@media (min-width: 640px) { dialog { margin: auto; border-radius: 14px; } }
+#about { display: flex; gap: 16px; }
+#about img { width: 118px; aspect-ratio: 2 / 3; object-fit: cover; align-self: flex-start; background: #2a241b; border-radius: 4px; }
+#facts { color: #d0c5b2; margin: 8px 0 0; }
+#facts span { margin-right: 12px; white-space: nowrap; }
+#badges { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+#badges span { padding: 1px 8px; background: #3a3225; border-radius: 4px; font-size: 13px; }
+#story { margin: 14px 0 0; color: #d0c5b2; font-size: 15px; }
+.actions { display: grid; gap: 10px; margin-top: 18px; }
+.actions button { min-height: 50px; border-radius: 8px; border: 1px solid #5b5040; background: none; font-weight: 600; }
+.actions .main { background: #ffe2a6; border-color: #ffe2a6; color: #14110d; }
+.actions button:disabled { opacity: .55; }
+#when { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px; background: #2a241b; border-radius: 10px; }
+#when[hidden] { display: none; }
+#when h3, #mine h3 { flex: 1 0 100%; margin: 0; font: inherit; font-weight: 600; }
+#when input { min-height: 48px; padding: 6px 12px; background: #14110d; border: 1px solid #5b5040; border-radius: 8px; color-scheme: dark; }
+#when input { flex: 1; min-width: 130px; }
+#when button { flex: 1; }
+#mine { margin: 6px 0; }
+#mine h3 { margin-bottom: 6px; }
+.row { display: flex; align-items: center; gap: 8px; border-top: 1px solid #3a3225; }
+.row > :first-child { flex: 1; min-width: 0; }
+.row .x, .row .undo { flex: none; min-width: 48px; min-height: 48px; background: none; border: 0; color: #d0c5b2; font-size: 20px; }
+.row .undo { font-size: 16px; font-weight: 600; color: #ffe2a6; }
+.row.gone > :first-child { color: #b9ae9b; padding: 8px 0; }
+#grid.list { display: block; }
+#grid.list h2 { font-size: 24px; margin: 22px 0 8px; }
+.showing { display: flex; gap: 14px; align-items: center; width: 100%; padding: 8px 0; background: none; border: 0; text-align: left; }
+.showing img { width: 46px; aspect-ratio: 2 / 3; object-fit: cover; background: #2a241b; border-radius: 3px; }
+.showing small { display: block; color: #b9ae9b; font-size: 14px; }
+#reply { margin: 12px 0 0; min-height: 1.4em; }
+#reply.bad { color: #ff9c89; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pick a movie</h1>
+    <input id="q" type="search" placeholder="Search your movies" aria-label="Search movies" autocomplete="off">
+    <div id="tabs">
+      <button type="button" data-tab="newest" aria-pressed="true">Recently added</button>
+      <button type="button" data-tab="all" aria-pressed="false">All</button>
+      <button type="button" data-tab="votes" aria-pressed="false">Votes</button>
+      <button type="button" data-tab="upcoming" aria-pressed="false">Scheduled</button>
+    </div>
+    <div id="filters">
+      <select id="genre" aria-label="Genre"><option value="">All genres</option></select>
+      <select id="show" aria-label="Kind"><option value="">Everything</option><option value="unwatched">Unwatched</option>
+        <option value="4k">4K</option><option value="bluray">Blu-ray</option><option value="3d">3D</option>
+        <option value="favorites">Favorites</option><option value="kids">Kids</option></select>
+      <select id="decade" aria-label="Decade"><option value="">Any year</option></select>
+    </div>
+  </header>
+  <div class="note" id="now" hidden><p></p></div>
+  <div class="note" id="tonight" hidden><p></p><button type="button" id="changeTonight">View</button></div>
+  <div class="note" id="picked" hidden><p></p><button type="button" id="unfilter">Clear</button></div>
+  <div class="note" id="inside" hidden><p></p><button type="button" id="back">Back</button></div>
+  <p id="say" role="status"></p>
+  <div id="grid"></div>
+  <button type="button" class="plain" id="clearVotes" style="margin-top:20px" hidden>Clear all votes</button>
+</main>
+
+<dialog id="sheet" aria-labelledby="name">
+  <div id="about"><img id="art" alt=""><div><h2 id="name"></h2><p id="facts"></p><div id="badges"></div></div></div>
+  <p id="story"></p>
+  <div class="actions">
+    <button type="button" class="main" id="play">Play now</button>
+    <button type="button" id="vote">Vote for this</button>
+    <section id="mine" hidden><h3>Scheduled showings</h3><div id="mineRows"></div></section>
+    <button type="button" id="add">Schedule a showing</button>
+    <section id="when" hidden><h3>New showing</h3><input type="date" id="date" aria-label="Day"><input type="time" id="time" aria-label="Start time">
+      <button type="button" id="never">Cancel</button><button type="button" class="main" id="plan">Schedule</button></section>
+    <button type="button" id="close">Close</button>
+  </div>
+  <p id="reply" role="status"></p>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var tab = "newest", rows = [], drawn = 0, all = null, state = { votes: [], showings: [] }, open = null, replace = false, group = null, turn = 0, gone = [], sure = "";
+
+  function keep(name, value) {
+    try { if (value === undefined) return localStorage.getItem(name); localStorage.setItem(name, value); } catch (e) {}
+    return value || null;
+  }
+  var voter = keep("voter");
+  if (!voter) {
+    voter = Array.from(crypto.getRandomValues(new Uint8Array(12)), function (b) { return (b % 36).toString(36); }).join("");
+    keep("voter", voter);
+  }
+  var pin = keep("pin") || "";
+
+  function get(url) {
+    return fetch(url).then(function (r) {
+      return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail); return d; });
+    }, function () { throw new Error("The poster server did not answer."); });
+  }
+  // Sends a request; asks for the PIN when the server wants one.
+  function post(url, body, asked) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ pin: pin }, body)) })
+      .then(function (r) {
+        return r.json().then(function (d) {
+          if (r.status === 401) {
+            if (asked) pin = "";
+            var given = prompt(asked || pin ? d.detail : "Enter the PIN");
+            if (!given) throw new Error("Not done. A PIN is needed.");
+            pin = given.trim();
+            return post(url, body, true);
+          }
+          if (r.status === 409 && d.playing) return d;
+          if (!r.ok) throw new Error(d.detail);
+          if (asked) keep("pin", pin);
+          return d;
+        });
+      }, function () { throw new Error("The poster server did not answer."); });
+  }
+
+  // ---- Grid ----
+  function card(m) {
+    var b = document.createElement("button"), img = document.createElement("img"), small = document.createElement("small");
+    b.type = "button"; b.className = "card";
+    img.loading = "lazy"; img.alt = ""; img.src = "/movies/thumb/" + m.id + ".jpg";
+    img.onerror = function () { img.removeAttribute("src"); };
+    small.textContent = m.votes ? m.votes + (m.votes === 1 ? " vote" : " votes") + (m.mine ? ", yours too" : "") :
+      m.group ? "Collection" : m.year || "";
+    b.append(img, m.name, small);
+    b.onclick = function () { if (m.group) enter(m); else show(m); };
+    return b;
+  }
+  function more() {
+    var end = Math.min(rows.length, drawn + 60), part = document.createDocumentFragment();
+    for (; drawn < end; drawn++) part.append(card(rows[drawn]));
+    $("grid").append(part);
+  }
+  function draw(list, empty) {
+    rows = list; drawn = 0; $("grid").textContent = ""; $("grid").className = "";
+    $("say").textContent = list.length ? "" : empty;
+    more();
+  }
+  addEventListener("scroll", function () {
+    if (drawn < rows.length && innerHeight + scrollY > document.body.offsetHeight - 900) more();
+  }, { passive: true });
+
+  // ---- Filters ----
+  var picks = ["genre", "show", "decade"];
+  function filtering() { return picks.some(function (n) { return $(n).value; }); }
+  function clearFilters() { picks.forEach(function (n) { $(n).value = ""; $(n).className = ""; }); }
+  (function () {
+    for (var y = Math.floor(new Date().getFullYear() / 10) * 10; y >= 1950; y -= 10) $("decade").add(new Option(y + "s", y));
+    $("decade").add(new Option("Before 1950", "1"));
+    get("/movies/filters").then(function (d) {
+      d.genres.forEach(function (g) { $("genre").add(new Option(g.name, "g:" + g.name)); });
+      if (d.albums.length) {
+        var own = document.createElement("optgroup"); own.label = "My categories";
+        d.albums.forEach(function (a) { own.append(new Option(a.name, "a:" + a.id)); });
+        $("genre").add(own);
+      }
+    }).catch(function () { $("genre").options[0].text = "Genres unavailable"; });
+  })();
+  function filtered() {
+    var g = $("genre").value;
+    return get("/movies/filtered?show=" + $("show").value + "&decade=" + (+$("decade").value) +
+      (g.slice(0, 2) === "g:" ? "&genre=" + encodeURIComponent(g.slice(2)) : g ? "&album=" + g.slice(2) : ""));
+  }
+  picks.forEach(function (n) {
+    $(n).onchange = function () {
+      $(n).className = $(n).value ? "on" : "";
+      group = null;
+      if (filtering() && tab !== "all") press("all");
+      scrollTo(0, 0); load();
+    };
+  });
+  $("unfilter").onclick = function () { clearFilters(); load(); };
+  function press(name) {
+    tab = name;
+    document.querySelectorAll("#tabs button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.dataset.tab === name)); });
+  }
+
+  function load() {
+    var mine = ++turn, q = $("q").value.trim();
+    var fresh = function () { return mine === turn; };
+    var fail = function (e) { if (fresh()) { draw([], e.message); } };
+    $("inside").hidden = !group;
+    $("clearVotes").hidden = true;
+    $("picked").hidden = true;
+    if (filtering() && !group) {
+      $("say").textContent = "Loading…"; draw([], "Loading…");
+      filtered().then(function (l) {
+        if (!fresh()) return;
+        if (q) l = l.filter(function (m) { return m.name.toLowerCase().indexOf(q.toLowerCase()) >= 0; });
+        draw(l, "No movies match these filters.");
+        $("picked").hidden = false;
+        $("picked").firstChild.textContent = l.length + (l.some(function (m) { return m.group; }) ? " title" : " movie") + (l.length === 1 ? "" : "s");
+      }, fail);
+    } else if (group) {
+      $("inside").firstChild.textContent = group.name;
+      $("say").textContent = "Loading…";
+      get("/movies/list/inside?id=" + group.id).then(function (l) { if (fresh()) draw(l, "No movies in this collection."); }, fail);
+    } else if (q) {
+      var low = q.toLowerCase(), local = (all || []).filter(function (m) { return m.name.toLowerCase().indexOf(low) >= 0; });
+      draw(local, "Searching…");
+      // The Zidoo also finds movies inside collections.
+      setTimeout(function () {
+        if (!fresh()) return;
+        get("/movies/list/search?q=" + encodeURIComponent(q)).then(function (l) {
+          if (!fresh()) return;
+          var have = new Set(local.map(function (m) { return m.id; }));
+          var extra = l.filter(function (m) { return !have.has(m.id); });
+          if (extra.length || !local.length) draw(local.concat(extra), "No movies match “" + q + "”.");
+        }, function (e) { if (!local.length) fail(e); });
+      }, 300);
+    } else if (tab === "votes") {
+      $("clearVotes").hidden = !state.votes.length;
+      draw(state.votes, "No votes yet. Open a movie and tap Vote for this.");
+    } else if (tab === "upcoming") {
+      drawShowings();
+    } else if (tab === "all" && all) {
+      draw(all, "No movies found.");
+    } else {
+      draw([], "Loading…");
+      get("/movies/list/" + tab).then(function (l) { if (tab === "all") all = l; if (fresh()) draw(l, "No movies found."); }, fail);
+    }
+  }
+  function drawShowings() {
+    var list = withGone();
+    draw([], list.length ? "" : "Nothing scheduled. Open a movie, then pick a day and time.");
+    $("grid").className = "list";
+    var last = "";
+    list.forEach(function (s) {
+      var d = new Date(s.at * 1000), day = dayText(d, true);
+      if (day !== last) { var h = document.createElement("h2"); h.textContent = last = day; $("grid").append(h); }
+      var b = document.createElement("button"), img = document.createElement("img"), text = document.createElement("span"), small = document.createElement("small");
+      b.type = "button"; b.className = "showing";
+      img.alt = ""; img.src = "/movies/thumb/" + s.id + ".jpg";
+      img.onerror = function () { img.removeAttribute("src"); };
+      small.textContent = hour(d) + (s.minutes ? " to " + hour(new Date(d.getTime() + s.minutes * 6e4)) : "");
+      text.append(s.name, small); b.append(img, text);
+      b.onclick = function () { show({ id: s.id, name: s.name }); };
+      $("grid").append(row(s, b, s.name + ", " + midText(d)));
+    });
+  }
+  // The showings, with those cancelled just now still in their place so they can be put back.
+  function withGone() {
+    return state.showings.concat(gone).sort(function (a, b) { return a.at - b.at; });
+  }
+  function drawMine() {
+    var mine = withGone().filter(function (s) { return open && s.id === open.id; });
+    $("mine").hidden = !mine.length;
+    $("mineRows").textContent = "";
+    mine.forEach(function (s) {
+      var t = document.createElement("span"), text = clockText(new Date(s.at * 1000));
+      t.textContent = text; $("mineRows").append(row(s, t, text));
+    });
+    $("add").textContent = state.showings.some(function (s) { return open && s.id === open.id; }) ? "Schedule another showing" : "Schedule a showing";
+  }
+  function drawAll() {
+    drawMine();
+    if (tab === "upcoming" && !group && !filtering() && !$("q").value.trim()) drawShowings();
+  }
+  // One showing with an X that cancels it or, for a while after that, an Undo.
+  function row(s, content, text) {
+    var r = document.createElement("div"), b = document.createElement("button"), off = gone.indexOf(s) >= 0;
+    r.className = off ? "row gone" : "row"; b.type = "button";
+    if (off) { content = document.createElement("span"); content.textContent = "Cancelled: " + text; }
+    b.className = off ? "undo" : "x"; b.textContent = off ? "Undo" : "✕";
+    b.setAttribute("aria-label", (off ? "Put back " : "Cancel ") + text);
+    b.onclick = function () {
+      b.disabled = true; reply("");
+      (off ? putBack(s) : drop(s)).then(drawAll, function (e) {
+        b.disabled = false;
+        if ($("sheet").open) reply(e.message, true); else $("say").textContent = e.message;
+      });
+    };
+    r.append(content, b);
+    return r;
+  }
+  function drop(s) {
+    return post("/movies/schedule/cancel", { key: s.key }).then(function (r) {
+      state.showings = r.showings; gone.push(s);
+      setTimeout(function () { if (gone.indexOf(s) >= 0) { forget(s); drawAll(); } }, 10000);
+    });
+  }
+  function forget(s) { gone = gone.filter(function (x) { return x !== s; }); }
+  function putBack(s) {
+    var day = new Date(s.at * 1000); day.setHours(0, 0, 0, 0);
+    return post("/movies/schedule", { id: s.id, name: s.name, at: s.at, day: day / 1000, minutes: s.minutes }).then(function (r) {
+      state.showings = r.showings; forget(s);
+    });
+  }
+  function enter(m) { group = m; scrollTo(0, 0); load(); }
+  $("back").onclick = function () { group = null; load(); };
+  $("q").oninput = function () { group = null; load(); };
+  document.querySelectorAll("#tabs button").forEach(function (b) {
+    b.onclick = function () {
+      press(b.dataset.tab); group = null; $("q").value = ""; clearFilters();
+      scrollTo(0, 0); load(); refresh();
+    };
+  });
+
+  // ---- One movie ----
+  function reply(text, bad) { $("reply").textContent = text; $("reply").className = bad ? "bad" : ""; }
+  function voted() { return state.votes.some(function (v) { return open && v.id === open.id && v.mine; }); }
+  function label() { $("vote").textContent = voted() ? "Take back my vote" : "Vote for this"; }
+  // The date and time stay out of the way until a new showing is asked for.
+  function picker(on) {
+    sure = ""; $("when").hidden = !on; $("add").hidden = on;
+    if (!on) return;
+    var start = new Date();
+    start.setHours(19, 30, 0, 0);
+    while (start < Date.now() || state.showings.some(function (s) { return s.id === open.id && s.at === start / 1000; })) start.setDate(start.getDate() + 1);
+    $("date").value = dateValue(start); $("date").min = dateValue(new Date());
+    $("time").value = two(start.getHours()) + ":" + two(start.getMinutes());
+    $("when").scrollIntoView({ block: "nearest" });
+  }
+  function show(m) {
+    open = m; replace = false;
+    picker(false); drawMine();
+    $("name").textContent = m.name; $("art").src = "/movies/thumb/" + m.id + ".jpg";
+    $("facts").textContent = m.year || ""; $("badges").textContent = ""; $("story").textContent = "";
+    $("play").textContent = "Play now"; label();
+    reply("");
+    $("sheet").showModal(); $("sheet").scrollTop = 0;
+    get("/movies/about/" + m.id).then(function (d) {
+      if (open !== m) return;
+      m.minutes = d.minutes;
+      if (d.title) $("name").textContent = d.title;
+      $("facts").textContent = "";
+      [d.rating, d.score && (d.critics ? "Critics " + d.score : "★ " + d.score), d.runtime, d.release].forEach(function (t) {
+        if (t) { var s = document.createElement("span"); s.textContent = t; $("facts").append(s, " "); }
+      });
+      d.formats.forEach(function (t) { var s = document.createElement("span"); s.textContent = t; $("badges").append(s); });
+      $("story").textContent = d.overview;
+    }, function (e) { if (open === m) reply(e.message, true); });
+  }
+  $("close").onclick = function () { $("sheet").close(); };
+  $("sheet").onclick = function (e) { if (e.target === $("sheet")) $("sheet").close(); };
+  $("sheet").onclose = function () { open = null; };
+  function act(button, text, work) {
+    button.disabled = true; reply(text);
+    work().catch(function (e) { reply(e.message, true); }).then(function () { button.disabled = false; });
+  }
+  $("play").onclick = function () {
+    var m = open;
+    act(this, replace ? "Stopping the other movie…" : "Starting…", function () {
+      return post("/movies/play", { id: m.id, name: m.name, replace: replace }).then(function (d) {
+        if (d.playing) {
+          replace = true; $("play").textContent = "Stop it and play this";
+          reply("“" + d.playing + "” is playing right now.");
+        } else { replace = false; $("play").textContent = "Play now"; reply(d.control4 ?
+          "Control4 is getting the theater ready. The movie starts by itself." : "Starting on the Zidoo. It can take a few seconds."); }
+      });
+    });
+  };
+  $("vote").onclick = function () {
+    var m = open;
+    act(this, "", function () {
+      return post("/movies/vote", { id: m.id, name: m.name, voter: voter }).then(function (d) {
+        reply(d.mine ? "You voted for this movie." : "Vote taken back.");
+        return refresh();
+      });
+    });
+  };
+  // ---- Showings ----
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function dateValue(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); }
+  function hour(d) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+  function dayText(d, long) {
+    var day = new Date(d), today = new Date();
+    day.setHours(0, 0, 0, 0); today.setHours(0, 0, 0, 0);
+    var days = Math.round((day - today) / 864e5);
+    return days === 0 ? (d.getHours() >= 17 && !long ? "Tonight" : "Today") : days === 1 ? "Tomorrow" :
+      d.toLocaleDateString([], days < 7 && !long ? { weekday: "long" } : { weekday: "long", month: "short", day: "numeric" });
+  }
+  function clockText(d) { return dayText(d) + " at " + hour(d); }
+  function midText(d) { return clockText(d).replace(/^To/, "to"); }  // within a sentence
+  // The showing this one would run into; a movie of unknown length counts as two hours.
+  function overlap(at, minutes) {
+    var end = at + (minutes || 120) * 60;
+    return state.showings.filter(function (s) {
+      return at < s.at + (s.minutes || 120) * 60 && s.at < end;
+    })[0];
+  }
+  $("plan").onclick = function () {
+    var m = open, day = $("date").value.split("-"), t = $("time").value.split(":");
+    if (day.length < 3 || t.length < 2) { reply("Pick a day and a start time.", true); return; }
+    var d = new Date(+day[0], day[1] - 1, +day[2], +t[0], +t[1]), at = d / 1000;
+    if (state.showings.some(function (s) { return s.id === m.id && s.at === at; })) { reply("It is already scheduled for then.", true); return; }
+    var minutes = m.minutes || 0, other = overlap(at, minutes);
+    if (other && sure !== String(at)) {
+      sure = String(at);
+      reply("This overlaps “" + other.name + "”, " + clockText(new Date(other.at * 1000)) + ". Tap again to schedule it anyway.", true);
+      return;
+    }
+    act(this, "", function () {
+      return post("/movies/schedule", { id: m.id, name: $("name").textContent || m.name, at: at, minutes: minutes,
+        day: new Date(+day[0], day[1] - 1, +day[2]) / 1000 }).then(function (r) {
+        state.showings = r.showings;
+        if (open === m) { picker(false); reply("Scheduled for " + midText(d) + "."); }
+        drawAll();
+        return refresh();
+      });
+    });
+  };
+  $("add").onclick = function () { reply(""); picker(true); };
+  $("never").onclick = function () { reply(""); picker(false); };
+  // The first showing of today, whether or not it has the poster screen yet.
+  function nextToday() {
+    return state.showings.filter(function (s) { return s.from <= Date.now() / 1000; })[0];
+  }
+  $("changeTonight").onclick = function () {
+    var s = nextToday();
+    if (s) show({ id: s.id, name: s.name });
+  };
+  $("clearVotes").onclick = function () {
+    if (confirm("Clear everyone’s votes?")) post("/movies/votes/clear", { id: 0 }).then(refresh, function (e) { alert(e.message); });
+  };
+
+  // ---- What is going on ----
+  function refresh() {
+    return get("/movies/state?voter=" + voter).then(function (s) {
+      var before = JSON.stringify(state.votes), planned = JSON.stringify(state.showings);
+      state = s;
+      $("now").hidden = !s.playing && !s.offline;
+      $("now").firstChild.textContent = s.offline ? (s.control4 ? "The media player is off. Playing a movie turns it on." : "The media player is offline. You can still vote.") : "Now playing: " + s.playing;
+      var today = nextToday();
+      $("tonight").hidden = !today || tab === "upcoming";
+      if (today) $("tonight").firstChild.textContent = clockText(new Date(today.at * 1000)) + ": " + today.name;
+      label();
+      if (JSON.stringify(s.showings) !== planned) drawAll();
+      if (tab === "votes" && !group && !$("q").value.trim() && JSON.stringify(s.votes) !== before) load();
+    }).catch(function () {});
+  }
+  setInterval(function () { if (!document.hidden) refresh(); }, 5000);
+  if (location.hash === "#upcoming") press("upcoming");
+  refresh(); load();
+})();
+</script>
+</body>
+</html>

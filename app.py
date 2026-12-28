@@ -131,7 +131,12 @@ class Zidoo:
 
     def recent(self):
         """The newest library entries: movies, but also whole collections."""
-        return self.listing(9, cfg.recent_count)
+        data = self._get("/Poster/v2/getAggregations", type=9, start=0, count=cfg.recent_count).json()
+        rows = self.rows(data)
+        if not rows:  # its library can stop while the rest of it still answers
+            status = data.get("status") if isinstance(data, dict) else None
+            raise ValueError(f"no movies in its answer (status {status})")
+        return rows
 
     @staticmethod
     def rows(data):
@@ -476,6 +481,7 @@ class Display:
         self.look_again = 0.0       # when to retry a lookup that found nothing
         self.look_wait = 0
         self.expected = None        # {"id", "until", "not"}: a movie asked for from a phone
+        self.no_art = 0             # movies in a row without a poster
         self.incomplete = False     # whether the Zidoo was too busy to give all of the card
         self.refill_at, self.refill_wait = 0.0, 4
         self.unsure = False         # whether the name on the Zidoo still has to be looked up
@@ -487,6 +493,8 @@ class Display:
         self.position = self.duration = 0.0
         self.polled_at = time.monotonic()
         self.offline = False        # set by the heartbeat
+        self.library_down = False   # it answers the heartbeat, but gives no movies or posters
+        self.failing_since = None   # when that began
         self.trailer = None         # {"token", "youtube", "limit"} while one runs
         self.trailer_ends = 0.0
         self.trailers = {}          # movie id -> (YouTube ids, when to ask again)
@@ -569,7 +577,7 @@ class Display:
             if now + 0.25 < self.next_poster:
                 return
             self.next_poster = now + cfg.refresh_time
-            if cfg.trailer_every and self.posters_shown >= cfg.trailer_every:
+            if cfg.trailer_every and not self.library_down and self.posters_shown >= cfg.trailer_every:
                 if self.start_trailer(tonight):
                     self.posters_shown = 0
                     return
@@ -580,8 +588,27 @@ class Display:
                     self.show_recent()
                     self.since_coming += 1
             self.posters_shown += 1
+            self.library_works()
         except Exception as e:
-            log.warning("Could not update poster: %s", e)
+            self.library_fails(e)
+
+    LIBRARY_PATIENCE = 20  # seconds without a poster before the screen says so
+
+    def library_works(self):
+        if self.library_down:
+            log.info("The Zidoo's library answers again")
+        self.library_down, self.failing_since = False, None
+
+    def library_fails(self, why):
+        """No new poster. Logged once, then said on screen if it goes on."""
+        now = time.monotonic()
+        if self.failing_since is None:
+            self.failing_since = now
+            log.warning("Could not update poster: %s", why)
+        elif not self.library_down and now - self.failing_since >= self.LIBRARY_PATIENCE:
+            self.library_down = True
+            log.warning("The Zidoo answers, but its library does not: %s. Keeping the last poster; "
+                        "opening Home Theater on the Zidoo or restarting it may help", why)
 
     def note(self, video):
         """Keep the Zidoo's different answers, to see afterwards what it did."""
@@ -717,13 +744,18 @@ class Display:
         self.forget_old()
         ids = self.recent_ids()
         self.last_shown = {i: self.last_shown[i] for i in ids if i in self.last_shown}
+        self.no_art = 0
         for _ in range(2):  # what is left of this cycle, else a new one
             first, rest = self.unseen(ids)
             for movie_id in first + rest:
                 self.seen[movie_id] = self.last_shown[movie_id] = time.monotonic()
                 if self.show_movie(movie_id):
                     return
+                if self.no_art >= 8:  # not one movie without a poster, but no posters at all
+                    raise ValueError("it gives no posters")
             self.seen, self.seen_art = {}, {}
+        if self.no_art and self.no_art >= len(ids) - 1:
+            raise ValueError("it gives no posters")
         if self.movie_id is not None and not rating_allowed(self.card["rating"], cfg.poster_rating):
             # Nothing else to show, but what is up (say, the movie that just
             # ended) is over the limit.
@@ -809,6 +841,7 @@ class Display:
             return False
         raw = self.zidoo.poster(movie_id)
         art = hashlib.sha1(raw).hexdigest()[:10] if raw else None
+        self.no_art = 0 if art else self.no_art + 1
         if not required:
             current = (self.card["poster"] or "").rsplit("-", 1)[-1]
             if art is None or not planned and (art in self.seen_art or art == current):
@@ -862,10 +895,10 @@ class Display:
         tonight = None if playing else schedule.current()
         coming = None if playing or tonight or not cfg.coming_every else next(
             (s["at"] for s in schedule.coming() if s["id"] == self.movie_id), None)
-        return {"type": "state", "build": build(), **self.card, "offline": self.offline,
+        return {"type": "state", "build": build(), **self.card, "offline": self.offline or self.library_down and not playing,
                 "feature": tonight["at"] if tonight and tonight["id"] == self.movie_id else None,
                 "coming": coming,
-                "trailer": None if playing or self.offline else self.trailer, "playing": playing, "paused": self.paused, "duration": self.duration,
+                "trailer": None if playing or self.offline or self.library_down else self.trailer, "playing": playing, "paused": self.paused, "duration": self.duration,
                 "position": self.position_now() if playing else 0}
 
 
@@ -1303,7 +1336,7 @@ async def playing():
             "matched": {"id": display.playing_id, "title": display.card["title"]} if display.playing else None,
             "waiting for": display.expected and display.expected["id"],
             "history": [{**x, "at": datetime.fromtimestamp(x["at"], timezone.utc).strftime("%H:%M:%S UTC")} for x in display.reports],
-            "offline": display.offline, "screens": len(clients)}
+            "offline": display.offline, "library down": display.library_down, "screens": len(clients)}
 
 
 @app.get("/stats")

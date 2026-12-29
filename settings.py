@@ -106,7 +106,7 @@ FIELDS = {  # name: (environment variable, default, check)
     "collections": ("COLLECTIONS", "release", choice("release", "added", "poster")),
     "takeover": ("TAKEOVER", "day", choice("day", "1", "2", "3", "4", "6", "8", "12")),  # hours before a showing
     "coming_every": ("COMING_EVERY", 10, whole(0, 1000)),         # posters, 0 = off
-    "trailer_every": ("TRAILER_EVERY", 15, whole(0, 1000)),       # posters, 0 = off
+    "trailer_every": ("TRAILER_EVERY", 15, whole(0, 1000)),       # minutes, 0 = off
     "trailer_rating": ("TRAILER_RATING", "any", choice("any", "g", "pg", "pg-13", "r")),
     "trailer_limit": ("TRAILER_LIMIT", 240, whole(0, 900)),       # seconds, 0 = all of it
     "trailer_size": ("TRAILER_SIZE", "large", choice("whole", "large", "larger", "fill")),

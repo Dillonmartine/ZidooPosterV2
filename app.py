@@ -503,6 +503,7 @@ class Display:
         self.unplayable = set()     # YouTube ids that may not be embedded
         self.last_trailer_id = None
         self.posters_shown = 0      # since the last trailer
+        self.trailer_from = time.monotonic()  # when the wait for the next trailer began
         self.since_coming = 0       # posters since the last one of a planned showing
         self.announced = {}         # showing -> when its poster was last up
         self.counted = False        # whether what is playing was matched to a showing
@@ -556,6 +557,8 @@ class Display:
             log.warning("Status request failed: %s", e)
             return
         try:
+            if video:
+                self.trailer_from = time.monotonic()  # the wait begins when it is over
             if video and self.show_playing(video):
                 self.trailer = None  # a movie always wins
                 self.next_poster = 0.0
@@ -569,7 +572,7 @@ class Display:
                 if now < self.trailer_ends:
                     return
                 self.trailer = None
-                self.next_poster = 0.0
+                self.next_poster, self.trailer_from = 0.0, now
             tonight = schedule.current()
             if tonight and self.movie_id != tonight["id"]:
                 self.show_movie(tonight["id"], tonight["name"], required=True)
@@ -578,9 +581,10 @@ class Display:
             if now + 0.25 < self.next_poster:
                 return
             self.next_poster = now + cfg.refresh_time
-            if cfg.trailer_every and not self.library_down and self.posters_shown >= cfg.trailer_every:
+            if cfg.trailer_every and not self.library_down and self.posters_shown \
+                    and now - self.trailer_from >= cfg.trailer_every * 60:
                 if self.start_trailer(tonight):
-                    self.posters_shown = 0
+                    self.posters_shown, self.trailer_from = 0, now  # moved on again when it ends
                     return
             if not tonight:
                 if cfg.coming_every and self.since_coming >= cfg.coming_every and self.show_coming():
@@ -1024,6 +1028,7 @@ def trailer_done(ws, report=None):
         if not watching:
             display.trailer = None
             display.next_poster = 0.0
+            display.trailer_from = time.monotonic()  # posters get their full time
             wake.set()
 
 

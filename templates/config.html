@@ -101,9 +101,9 @@ a { color: #ffe2a6; }
       <div class="control"><input id="coming_every" type="number" min="0" max="1000"><span class="unit">posters</span></div></div>
 
     <h2>Trailers</h2>
-    <div class="row"><label for="trailer_every">Play a trailer after</label>
+    <div class="row"><label for="trailer_every">Play a trailer every</label>
       <p class="help" id="trailerHelp"></p>
-      <div class="control"><input id="trailer_every" type="number" min="0" max="1000"><span class="unit">posters</span></div></div>
+      <div class="control"><input id="trailer_every" type="number" min="0" max="1000"><span class="unit">minutes</span></div></div>
     <div class="row"><label for="trailer_rating">Age limit for trailers</label>
       <p class="help">Goes by the movie’s rating. With a limit, movies without a US rating are skipped too. The limit for posters also applies to trailers.</p>
       <div class="control"><select id="trailer_rating">
@@ -180,7 +180,7 @@ a { color: #ffe2a6; }
     var each = +$("refresh_time").value, every = +$("trailer_every").value;
     var movies = +$("recent_count").value, history = +$("poster_history").value * 60;
     $("trailerHelp").textContent = !every ? "0 turns trailers off." :
-      each ? "That is " + time(each * every) + " of posters between trailers. 0 turns them off." : "";
+      "Minutes of posters between trailers, counted from the end of a trailer or a movie. 0 turns them off.";
     var at = $("qr_address").value.trim().replace(/\/+$/, ""), link = document.createElement("a");
     link.href = (at ? (/^https?:\/\//i.test(at) ? at : "http://" + at) : location.origin) + "/m";
     link.textContent = link.href; link.target = "_blank"; link.rel = "noopener";

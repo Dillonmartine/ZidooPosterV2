@@ -40,7 +40,7 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
 #info { display: flex; flex-direction: column; justify-content: space-between; contain: strict; }
 #top { display: flex; justify-content: space-between; align-items: baseline; color: #a9a9a9; }
 #status { color: var(--accent, #fff); }
-#movie, #status { transition: opacity .35s linear; }
+#movie, #status { transition: opacity .35s linear; will-change: opacity; }
 .quiet #movie, .quiet #status { opacity: 0; }
 
 #title { font: 700 80px/.95 "Sofia Display", "Arial Narrow", sans-serif; text-wrap: balance;
@@ -143,7 +143,7 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
   var ROTATE = +(turned ? turned[1] : "{{ROTATE}}");
   var QR = "{{SHOW_QR}}" === "on";
   var SCORE_LOGO = "{{SCORE_LOGO}}";
-  var FADE = 1400, TEXT_FADE = 350, RETRY = 5000;
+  var FADE = 1400, TEXT_FADE = 350, TEXT_BACK = 550, RETRY = 5000, LOAD_LIMIT = 12000;
   var $ = function (id) { return document.getElementById(id); };
   var body = document.body, root = document.documentElement;
   var layers = document.querySelectorAll(".poster");
@@ -276,8 +276,10 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
     return "/poster/" + encodeURIComponent(key) + "/" + w + "x" + h + ".jpg";
   }
   // Resolves once the image is downloaded AND decoded, so the fade never stalls.
+  // A download that stalls counts as failed: nothing else would ever end it.
   function load(img, url) {
     return new Promise(function (ok, fail) {
+      setTimeout(function () { fail(new Error("stalled")); }, LOAD_LIMIT);
       img.onload = function () {
         (img.decode ? img.decode() : Promise.resolve()).then(ok, ok);
       };
@@ -292,6 +294,7 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
   function settled() {
     return new Promise(function (ok) {
       var began = performance.now(), last = began, calm = 0;
+      setTimeout(function () { ok(3000); }, 3000);   // no frames at all while the screen is off
       requestAnimationFrame(function step(now) {
         calm = now - last < 40 ? calm + 1 : 0;
         last = now;
@@ -393,7 +396,7 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
       shown = s;
       return;
     }
-    busy = true;
+    busy = true; busySince = Date.now();
     var next = layers[1 - front], prev = layers[front];
     load(next, posterUrl(s.poster)).then(function () {
       body.classList.add("quiet");
@@ -405,6 +408,8 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
       }).then(function (settle) {
         next.className = "poster over show";
         measureFade(settle);
+        // The words, laid out already, come in with the picture.
+        setTimeout(function () { body.classList.remove("quiet"); }, TEXT_BACK);
         return wait(FADE + 150);
       }).then(function () {
         next.className = "poster under";
@@ -412,15 +417,14 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
         prev.removeAttribute("src");       // free the old bitmap
         front = 1 - front;
         shown = s;
-        body.classList.remove("quiet");
-        return wait(TEXT_FADE);
       });
     }).then(function () {
       busy = false;
       if (wanted !== s) render();          // something changed meanwhile
       syncTrailer();
-    }, function () {
-      setTimeout(function () { busy = false; render(); }, RETRY);
+    }, function (e) {
+      if (e && e.message === "stalled") { recovered("a poster download stalled"); next.removeAttribute("src"); }
+      setTimeout(function () { busy = false; render(); }, e && e.message === "stalled" ? 500 : RETRY);
     });
   }
 
@@ -429,6 +433,7 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
   // How much an upright screen enlarges the picture, trimming its sides.
   var ZOOM = { whole: 1, large: 1.5, larger: 2, fill: 99 }["{{TRAILER_SIZE}}"] || 1;
   var START_LIMIT = 25000;                     // give up if nothing plays by then
+  var STALL_LIMIT = 15000;                     // or if it stops moving for this long
   // The player is laid out at 480p and scaled up by the GPU: YouTube picks its
   // stream by player size, and 480p is what a Raspberry Pi 2 can decode.
   var VW = 854, VH = 480;
@@ -506,10 +511,17 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
             if (e.data === 1) {
               visible();
               // Leave just before the end, ahead of YouTube's suggestions.
+              // By this page's own clock too: a player that hangs never says it is over.
+              var began = Date.now(), moved = began, was = -1;
               if (!t.watch) t.watch = setInterval(function () {
-                var d = e.target.getDuration();
-                var at = e.target.getCurrentTime();
-                if (live() && ((d && at > d - 1) || at >= info.limit)) stopTrailer();
+                if (!live()) return;
+                var d = 0, at = was, now = Date.now();
+                try { d = e.target.getDuration() || 0; at = e.target.getCurrentTime(); } catch (x) {}
+                if (at !== was) { was = at; moved = now; }
+                if (now - moved > STALL_LIMIT || now - began > (info.limit + 30) * 1000) {
+                  recovered("a trailer got stuck");
+                  stopTrailer();
+                } else if ((d && at > d - 1) || at >= info.limit) stopTrailer();
               }, 500);
             }
           },
@@ -540,18 +552,57 @@ body { font: 500 var(--text, 24px)/1.25 "Sofia Text", "Arial Narrow", sans-serif
   setInterval(function () { tick(); if (shown && !busy) showWhen(shown); }, 1000);
 
   // ---- Connection ----
+  // This page runs for months, so it has to get itself out of anything.
+  var SILENCE = 35000;                         // the server says something every 10 s
+  var busySince = 0, trouble = [], reloading = false;
+  function recovered(why) {                    // for the server's log
+    if (trouble.length < 5) trouble.push(why);
+    tellTrouble();
+  }
+  function tellTrouble() {
+    while (trouble.length && socket && socket.readyState === 1) socket.send(JSON.stringify({ type: "recovered", why: trouble.shift() }));
+  }
+  // Reloads only once the server answers: a failed reload would leave an error page up.
+  function reload() {
+    if (reloading) return;
+    reloading = true;
+    var stop = window.AbortController ? new AbortController() : null;
+    var limit = setTimeout(function () { if (stop) stop.abort(); }, 10000);
+    fetch("/", { cache: "no-store", signal: stop ? stop.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error("not ready");
+      return r.text();
+    }).then(function () {
+      location.reload();
+      setTimeout(function () { reloading = false; }, 30000);
+    }).catch(function () {
+      setTimeout(function () { reloading = false; reload(); }, 5000);
+    }).then(function () { clearTimeout(limit); });
+  }
+  setInterval(function () {
+    if (socket && socket.readyState === 1) socket.send('{"type": "alive"}');
+  }, 30000);
+  setInterval(function () {
+    if (busy && Date.now() - busySince > 90000) { recovered("a poster change got stuck"); reload(); }
+  }, 15000);
   function connect() {
     var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
     var last = Date.now();
     socket = ws;
     var watchdog = setInterval(function () {
-      if (Date.now() - last > 150000) ws.close();
-    }, 15000);
+      if (Date.now() - last < SILENCE) return;
+      // Closing a dead connection can itself take minutes, so leave it and start another.
+      clearInterval(watchdog);
+      ws.onmessage = ws.onclose = null;
+      try { ws.close(); } catch (e) {}
+      recovered("the connection had gone silent");
+      connect();
+    }, 5000);
+    ws.onopen = tellTrouble;
     ws.onmessage = function (e) {
       last = Date.now();
       var m = JSON.parse(e.data);
       if (m.type !== "state") return;
-      if (m.build !== BUILD) { ws.onclose = null; location.reload(); return; }
+      if (m.build !== BUILD) { reload(); return; }
       body.classList.toggle("offline", m.offline);   // the poster stays as it is
       if (!m.poster) return;
       m.at = Date.now();

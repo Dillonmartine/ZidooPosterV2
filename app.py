@@ -53,7 +53,8 @@ HTTP_TIMEOUT = 8          # seconds
 HEARTBEAT = 10            # seconds between checks that the Zidoo is alive
 HEARTBEAT_TIMEOUT = 4     # seconds it has to answer
 OFFLINE_AFTER = 2         # missed checks in a row before it counts as offline
-PING_INTERVAL = 30        # seconds between keep-alives to the browsers
+PING_INTERVAL = 10        # seconds between keep-alives to the browsers
+FROZEN_AFTER = 200        # seconds without a word from a page, which says something every 30
 DEFAULT_ACCENT = "#e8c26a"
 
 # --- Page ---
@@ -921,6 +922,17 @@ gate = Gate()
 clients = set()
 
 
+closing = set()
+alive = {}  # display -> when its page last said something
+
+
+async def hang_up(ws):
+    try:
+        await asyncio.wait_for(ws.close(1011), 5)
+    except Exception:
+        pass
+
+
 async def broadcast(message):
     text = json.dumps(message)
     for ws in list(clients):
@@ -928,6 +940,10 @@ async def broadcast(message):
             await asyncio.wait_for(ws.send_text(text), 5)
         except Exception:
             clients.discard(ws)
+            log.info("A display stopped answering; %d left", len(clients))
+            task = asyncio.create_task(hang_up(ws))  # so that it notices, and connects again
+            closing.add(task)
+            task.add_done_callback(closing.discard)
 
 
 def needs_update(old, new, seconds_since):
@@ -986,6 +1002,12 @@ async def browser_ping():
     while True:
         await asyncio.sleep(PING_INTERVAL)
         await broadcast({"type": "ping"})
+        # A browser can keep the connection up while its page no longer runs.
+        for ws, heard in list(alive.items()):
+            if time.monotonic() - heard > FROZEN_AFTER:
+                alive.pop(ws, None)
+                log.warning("A display at %s is connected, but its page has frozen. Restart the browser on it",
+                            ws.client.host if ws.client else "?")
 
 
 def trailer_done(ws, report=None):
@@ -1065,14 +1087,18 @@ async def websocket_endpoint(websocket: WebSocket):
             wake.set()
         while True:
             report = json.loads(await websocket.receive_text())
+            alive[websocket] = time.monotonic()
             if isinstance(report, dict) and report.get("type") == "trailer_done":
                 trailer_done(websocket, report)
             elif isinstance(report, dict) and report.get("type") == "fade":
                 save_stats(websocket, report)
-    except (WebSocketDisconnect, ValueError):
+            elif isinstance(report, dict) and report.get("type") == "recovered":
+                log.info("A display recovered by itself: %.80r", str(report.get("why")))
+    except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
         clients.discard(websocket)
+        alive.pop(websocket, None)
         trailer_done(websocket)
 
 
